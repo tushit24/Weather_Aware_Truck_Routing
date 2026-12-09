@@ -84,20 +84,21 @@ export interface FormattedHeatmapHour {
 
 /**
  * Format a heatmap hour offset relative to ``startTimeIso`` in the browser's
- * local timezone with timezone abbreviation and "+N h from departure".
+ * local timezone with timezone abbreviation and "Hour N of maxHour".
  */
 export function formatHeatmapHourLabel(
   startTimeIso: string,
   hourOffset: number,
+  maxHour = 48,
   timeZone?: string,
 ): FormattedHeatmapHour {
+  const relativeText = `Hour ${hourOffset} of ${maxHour}`;
   const baseMs = Date.parse(startTimeIso);
   if (Number.isNaN(baseMs)) {
-    const relativeText = `+${hourOffset} h from departure`;
     return {
       dateTimeText: startTimeIso,
       relativeText,
-      ariaValueText: `${startTimeIso}, ${relativeText}`,
+      ariaValueText: `${relativeText}, ${startTimeIso}`,
     };
   }
 
@@ -110,11 +111,10 @@ export function formatHeatmapHourLabel(
     minute: '2-digit',
     timeZoneName: 'short',
   }).format(targetDate);
-  const relativeText = `+${hourOffset} h from departure`;
 
   return {
     dateTimeText,
     relativeText,
-    ariaValueText: `${dateTimeText}, ${relativeText}`,
+    ariaValueText: `${relativeText}, ${dateTimeText}`,
   };
 }

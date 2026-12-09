@@ -35,15 +35,15 @@ describe('heatmap helpers', () => {
     expect(frame.features[2].properties.risk).toBe(-1);
   });
 
-  it('formats hour offset into date/time label with timezone and relative hours', () => {
-    const plus6 = formatHeatmapHourLabel('2026-12-10T12:00:00Z', 6, 'UTC');
+  it('formats hour offset into Hour N of 48 and date/time label with timezone', () => {
+    const plus6 = formatHeatmapHourLabel('2026-12-10T12:00:00Z', 6, 48, 'UTC');
     expect(plus6.dateTimeText).toContain('Dec 10');
     expect(plus6.dateTimeText).toContain('UTC');
-    expect(plus6.relativeText).toBe('+6 h from departure');
-    expect(plus6.ariaValueText).toBe(`${plus6.dateTimeText}, +6 h from departure`);
+    expect(plus6.relativeText).toBe('Hour 6 of 48');
+    expect(plus6.ariaValueText).toBe(`Hour 6 of 48, ${plus6.dateTimeText}`);
 
-    const plus12 = formatHeatmapHourLabel('2026-12-10T12:00:00Z', 12, 'UTC');
+    const plus12 = formatHeatmapHourLabel('2026-12-10T12:00:00Z', 12, 48, 'UTC');
     expect(plus12.dateTimeText).toContain('Dec 11');
-    expect(plus12.relativeText).toBe('+12 h from departure');
+    expect(plus12.relativeText).toBe('Hour 12 of 48');
   });
 });

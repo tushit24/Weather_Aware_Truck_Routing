@@ -17,7 +17,7 @@ const HEATMAP_RISK_COLORS: Record<RiskLevel, string> = {
   1: '#eab308',
   2: '#f97316',
   3: '#ef4444',
-  4: '#991b1b',
+  4: '#3b0712',
 };
 
 const HEATMAP_RISK_LABELS: Record<RiskLevel, string> = {
@@ -86,7 +86,7 @@ export const HeatmapOverlay = memo(function HeatmapOverlay({
       const clamped = Math.max(0, Math.min(maxHour, hourIndex));
       currentHourRef.current = clamped;
 
-      const labels = formatHeatmapHourLabel(heatmap.start_time, clamped);
+      const labels = formatHeatmapHourLabel(heatmap.start_time, clamped, maxHour);
       if (sliderRef.current) {
         sliderRef.current.value = String(clamped);
         sliderRef.current.setAttribute('aria-valuetext', labels.ariaValueText);
@@ -205,21 +205,51 @@ export const HeatmapOverlay = memo(function HeatmapOverlay({
             'circle-sort-key': ['get', 'risk'],
           },
           paint: {
-            // Exponential base-2 radius growth with readable minimum at fit-bounds zoom
+            // Scale radius by BOTH zoom (exponential base 2) and risk level so
+            // Moderate points stay smaller and Severe/No Travel are prominent.
             'circle-radius': [
               'interpolate',
               ['exponential', 2],
               ['zoom'],
               3,
-              24,
+              [
+                '*',
+                24,
+                ['match', ['get', 'risk'], 1, 0.72, 2, 0.92, 3, 1.18, 4, 1.38, 1],
+              ],
               5,
-              42,
+              [
+                '*',
+                40,
+                ['match', ['get', 'risk'], 1, 0.72, 2, 0.92, 3, 1.18, 4, 1.38, 1],
+              ],
               8,
-              72,
+              [
+                '*',
+                68,
+                ['match', ['get', 'risk'], 1, 0.72, 2, 0.92, 3, 1.18, 4, 1.38, 1],
+              ],
               11,
-              112,
+              [
+                '*',
+                108,
+                ['match', ['get', 'risk'], 1, 0.72, 2, 0.92, 3, 1.18, 4, 1.38, 1],
+              ],
             ],
-            'circle-blur': 0.72,
+            // Moderate is soft & blurry; Severe and No Travel are sharper
+            'circle-blur': [
+              'match',
+              ['get', 'risk'],
+              1,
+              0.85,
+              2,
+              0.65,
+              3,
+              0.42,
+              4,
+              0.28,
+              0.7,
+            ],
             'circle-color': [
               'match',
               ['get', 'risk'],
@@ -233,19 +263,54 @@ export const HeatmapOverlay = memo(function HeatmapOverlay({
               HEATMAP_RISK_COLORS[4],
               'rgba(0,0,0,0)',
             ],
-            // Top-level zoom interpolation; risk <= 0 is excluded by layer filter
+            // Distinct crisp ring on No Travel so it reads clearly on dark basemaps
+            'circle-stroke-color': '#fecaca',
+            'circle-stroke-width': [
+              'case',
+              ['==', ['get', 'risk'], 4],
+              2.2,
+              0,
+            ],
+            'circle-stroke-opacity': [
+              'interpolate',
+              ['linear'],
+              ['zoom'],
+              3,
+              0.9,
+              11,
+              0.4,
+              13,
+              0.1,
+            ],
+            // Scale opacity by risk level and fade at high zoom
             'circle-opacity': [
               'interpolate',
               ['linear'],
               ['zoom'],
               3,
-              0.68,
+              [
+                '*',
+                0.9,
+                ['match', ['get', 'risk'], 1, 0.4, 2, 0.62, 3, 0.86, 4, 0.95, 0],
+              ],
               8,
-              0.6,
+              [
+                '*',
+                0.82,
+                ['match', ['get', 'risk'], 1, 0.4, 2, 0.62, 3, 0.86, 4, 0.95, 0],
+              ],
               11,
-              0.26,
+              [
+                '*',
+                0.38,
+                ['match', ['get', 'risk'], 1, 0.4, 2, 0.62, 3, 0.86, 4, 0.95, 0],
+              ],
               13,
-              0.08,
+              [
+                '*',
+                0.12,
+                ['match', ['get', 'risk'], 1, 0.4, 2, 0.62, 3, 0.86, 4, 0.95, 0],
+              ],
             ],
           },
         },
@@ -349,7 +414,7 @@ export const HeatmapOverlay = memo(function HeatmapOverlay({
   }
 
   const initialLabels = heatmap
-    ? formatHeatmapHourLabel(heatmap.start_time, 0)
+    ? formatHeatmapHourLabel(heatmap.start_time, 0, maxHour)
     : null;
 
   return (
@@ -379,16 +444,16 @@ export const HeatmapOverlay = memo(function HeatmapOverlay({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <span
-                ref={forecastLabelRef}
-                className="font-semibold text-white"
-              >
-                Forecast for {initialLabels?.dateTimeText}
-              </span>
-              <span
                 ref={relativeLabelRef}
-                className="ml-2 text-[11px] text-sky-300"
+                className="font-semibold text-sky-300"
               >
                 {initialLabels?.relativeText}
+              </span>
+              <span
+                ref={forecastLabelRef}
+                className="ml-2 font-semibold text-white"
+              >
+                Forecast for {initialLabels?.dateTimeText}
               </span>
             </div>
 
@@ -525,7 +590,9 @@ export const HeatmapOverlay = memo(function HeatmapOverlay({
               {([0, 1, 2, 3, 4] as RiskLevel[]).map((lvl) => (
                 <span key={lvl} className="inline-flex items-center gap-1">
                   <span
-                    className="inline-block h-2 w-2 rounded-sm border border-white/60"
+                    className={`inline-block h-2.5 w-2.5 rounded-full border ${
+                      lvl === 4 ? 'border-rose-200' : 'border-white/60'
+                    }`}
                     style={{
                       backgroundColor:
                         lvl === 0 ? 'transparent' : HEATMAP_RISK_COLORS[lvl],
