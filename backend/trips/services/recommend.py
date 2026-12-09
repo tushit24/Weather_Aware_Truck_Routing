@@ -61,6 +61,15 @@ def _format_distance_delta(delta_miles: float) -> str:
     return f"{rounded} mi"
 
 
+def _collapse_duplicate_roads(summary: str) -> str:
+    parts = [part.strip() for part in summary.split(",") if part.strip()]
+    collapsed: list[str] = []
+    for part in parts:
+        if not collapsed or collapsed[-1] != part:
+            collapsed.append(part)
+    return ", ".join(collapsed) if collapsed else "Driving route"
+
+
 def build_route_labels(routes: Sequence[RouteOption]) -> list[str]:
     """Generate distinct human-readable route labels showing deltas vs fastest."""
     if not routes:
@@ -71,12 +80,13 @@ def build_route_labels(routes: Sequence[RouteOption]) -> list[str]:
     seen: dict[str, int] = {}
 
     for idx, route in enumerate(routes):
+        clean_summary = _collapse_duplicate_roads(route.summary)
         if idx == 0:
-            base = f"Fastest · via {route.summary}"
+            base = f"Fastest · via {clean_summary}"
         else:
             dist_delta = _format_distance_delta(route.distance_miles - fastest.distance_miles)
             dur_delta = _format_duration_delta(route.duration_seconds - fastest.duration_seconds)
-            base = f"via {route.summary} ({dist_delta}, {dur_delta})"
+            base = f"via {clean_summary} ({dist_delta}, {dur_delta})"
 
         count = seen.get(base, 0) + 1
         seen[base] = count
@@ -158,14 +168,16 @@ def summarize_route_risk(checkpoints: Sequence[AnalyzedCheckpoint]) -> RouteSumm
 def ranking_key(analysis: RouteAnalysis) -> tuple[float, float, float, float, float]:
     """Return SPEC ranking tuple: (no_travel_mi, severe_mi, high_mi, avg_risk, duration).
 
-    Putting ``no_travel_miles`` first extends the brief's Severe/High hierarchy
-    because No Travel conditions represent impassable or prohibited wind/precip.
+    Rounds mileage tiers to 0.1 miles and average risk to 2 decimal places
+    before comparison so sub-0.05 mile / 0.005 risk noise falls through to the
+    next criterion. Putting ``no_travel_miles`` first extends the brief's
+    Severe/High hierarchy because No Travel conditions are impassable.
     """
     return (
-        analysis.stats.no_travel_miles,
-        analysis.stats.severe_miles,
-        analysis.stats.high_miles,
-        analysis.stats.avg_risk,
+        round(analysis.stats.no_travel_miles, 1),
+        round(analysis.stats.severe_miles, 1),
+        round(analysis.stats.high_miles, 1),
+        round(analysis.stats.avg_risk, 2),
         analysis.route.duration_seconds,
     )
 
@@ -194,38 +206,47 @@ def _build_reason(
     b = best.stats
     o = runner_up.stats
 
-    if b.no_travel_miles < o.no_travel_miles:
+    b_nt, o_nt = round(b.no_travel_miles, 1), round(o.no_travel_miles, 1)
+    b_sev, o_sev = round(b.severe_miles, 1), round(o.severe_miles, 1)
+    b_hi, o_hi = round(b.high_miles, 1), round(o.high_miles, 1)
+    b_avg, o_avg = round(b.avg_risk, 2), round(o.avg_risk, 2)
+
+    if b_nt < o_nt:
         return (
             f"Recommended {best_name} because it minimizes No Travel exposure "
-            f"({b.no_travel_miles:.1f} vs {o.no_travel_miles:.1f} mi on {other_name})."
+            f"({b_nt:.1f} vs {o_nt:.1f} mi on {other_name})."
         )
-    if b.severe_miles < o.severe_miles:
+    if b_sev < o_sev:
         return (
             f"Recommended {best_name} because it has fewer Severe weather miles "
-            f"({b.severe_miles:.1f} vs {o.severe_miles:.1f} mi on {other_name})."
+            f"({b_sev:.1f} vs {o_sev:.1f} mi on {other_name})."
         )
-    if b.high_miles < o.high_miles:
+    if b_hi < o_hi:
         return (
             f"Recommended {best_name} because it has fewer High risk miles "
-            f"({b.high_miles:.1f} vs {o.high_miles:.1f} mi on {other_name})."
+            f"({b_hi:.1f} vs {o_hi:.1f} mi on {other_name})."
         )
-    if b.avg_risk < o.avg_risk:
+    if b_avg < o_avg:
         return (
             f"Recommended {best_name} because it has the lowest mile-weighted average risk "
-            f"({b.avg_risk:.2f} vs {o.avg_risk:.2f} on {other_name})."
+            f"({b_avg:.2f} vs {o_avg:.2f} on {other_name})."
         )
     if best.route.duration_seconds < runner_up.route.duration_seconds:
         fastest_note = ""
         if fastest is not None and fastest.route.id != best.route.id:
-            if fastest.stats.no_travel_miles > b.no_travel_miles:
+            f_nt = round(fastest.stats.no_travel_miles, 1)
+            f_sev = round(fastest.stats.severe_miles, 1)
+            f_hi = round(fastest.stats.high_miles, 1)
+            f_avg = round(fastest.stats.avg_risk, 2)
+            if f_nt > b_nt:
                 fastest_note = f", while avoiding No Travel miles on {fastest.label}"
-            elif fastest.stats.severe_miles > b.severe_miles:
+            elif f_sev > b_sev:
                 fastest_note = f", while avoiding Severe weather on {fastest.label}"
-            elif fastest.stats.high_miles > b.high_miles or fastest.stats.avg_risk > b.avg_risk:
+            elif f_hi > b_hi or f_avg > b_avg:
                 fastest_note = f", with lower weather risk than {fastest.label}"
         return (
             f"Recommended {best_name}: tied with {other_name} on lowest weather risk "
-            f"(avg {b.avg_risk:.2f}) with a shorter travel time "
+            f"(avg {b_avg:.2f}) with a shorter travel time "
             f"({_format_duration_hm(best.route.duration_seconds)} vs "
             f"{_format_duration_hm(runner_up.route.duration_seconds)}){fastest_note}."
         )

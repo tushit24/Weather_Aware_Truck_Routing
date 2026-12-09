@@ -293,7 +293,22 @@ class TestRoutingService:
         assert exc_info.value.status_code == 504
         assert "pk.secret-routing-token" not in exc_info.value.message
 
-    def test_missing_token_raises_configuration_error(self, monkeypatch):
+    @patch("trips.services.routing._session.get")
+    def test_missing_token_raises_configuration_error(self, mock_get, monkeypatch):
         monkeypatch.delenv("MAPBOX_TOKEN", raising=False)
         with pytest.raises(ConfigurationError):
             get_routes(ORIGIN, DEST)
+
+    @patch("trips.services.routing._session.get")
+    def test_collapses_consecutive_duplicate_roads_in_summary(self, mock_get):
+        r1 = _make_mapbox_route(
+            [[-90.0, 40.0], [-89.0, 40.0], [-88.0, 40.0]],
+            duration_s=7200.0,
+            legs=[{"summary": "I 88 West, I 80, I 80, I 76 West", "annotation": {"duration": [3600.0, 3600.0], "distance": [80000.0, 80000.0]}}],
+        )
+        r2 = _make_mapbox_route([[-90.0, 40.0], [-89.0, 40.5], [-88.0, 40.0]], duration_s=8000.0)
+        r3 = _make_mapbox_route([[-90.0, 40.0], [-89.0, 39.5], [-88.0, 40.0]], duration_s=8200.0)
+        mock_get.return_value = _mock_response(200, {"code": "Ok", "routes": [r1, r2, r3]})
+
+        result = get_routes(ORIGIN, DEST)
+        assert result.routes[0].summary == "I 88 West, I 80, I 76 West"

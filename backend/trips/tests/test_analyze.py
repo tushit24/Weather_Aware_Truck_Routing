@@ -7,7 +7,8 @@ from django.core.cache import cache
 from django.test import Client
 import pytest
 
-from trips.services.errors import UpstreamAPIError
+from trips.services.analyze import analyze_trip
+from trips.services.errors import InvalidInputError, UpstreamAPIError
 from trips.services.geometry import perpendicular_offset
 from trips.services.routing import RouteOption, RouteSearchResult
 from trips.services.weather import HourlyWeather
@@ -22,7 +23,6 @@ def _build_mock_route(route_id: str, summary: str, lat_offset_mi: float, dur_s: 
     p0 = [-90.0, 40.0]
     p2 = [-88.0, 40.0]
     mid = perpendicular_offset(p0, p2, lat_offset_mi, base_point=[-89.0, 40.0])
-    # Dense enough geometry to test RDP simplification
     geom = [p0, [-89.5, (p0[1] + mid[1]) / 2.0], mid, [-88.5, (mid[1] + p2[1]) / 2.0], p2]
     return RouteOption(
         id=route_id,
@@ -36,7 +36,7 @@ def _build_mock_route(route_id: str, summary: str, lat_offset_mi: float, dur_s: 
 
 
 class TestAnalyzeEndpoint:
-    @patch("trips.services.analyze.get_weather_at")
+    @patch("trips.services.analyze.get_weather_with_status")
     @patch("trips.services.analyze.fetch_weather_batch")
     @patch("trips.services.analyze.get_routes")
     def test_analyze_success_recommends_safer_route(
@@ -54,12 +54,10 @@ class TestAnalyzeEndpoint:
             warnings=["Sample routing warning"],
         )
 
-        # Make route-1 experience 46 mph wind + 40,000 lb -> No Travel!
-        # Route-2 & Route-3 have calm 10 mph wind -> Route-2 wins (faster than Route-3).
         def weather_for_point(place, eta):
             if abs(place.lat - 40.0) < 0.05 and abs(place.lng - (-89.0)) < 0.5:
-                return HourlyWeather(wind_mph=46.0, rain_in_hr=0.0, snow_in_hr=0.0)
-            return HourlyWeather(wind_mph=10.0, rain_in_hr=0.0, snow_in_hr=0.0)
+                return HourlyWeather(wind_mph=46.0, rain_in_hr=0.0, snow_in_hr=0.0), False
+            return HourlyWeather(wind_mph=10.0, rain_in_hr=0.0, snow_in_hr=0.0), False
 
         mock_get_weather.side_effect = weather_for_point
 
@@ -78,7 +76,6 @@ class TestAnalyzeEndpoint:
         )
 
         assert response.status_code == 200
-        # Exactly one batched weather call for all checkpoints across all 3 routes
         assert mock_fetch_batch.call_count == 1
         data = response.json()
 
@@ -94,6 +91,134 @@ class TestAnalyzeEndpoint:
         assert len(route1_data["checkpoints"]) >= 5
         cp0 = route1_data["checkpoints"][0]
         assert {"lat", "lng", "mile", "eta", "weather", "risk_level", "risk_label", "reasons"} <= set(cp0.keys())
+
+    @patch("trips.services.analyze.get_weather_with_status")
+    @patch("trips.services.analyze.fetch_weather_batch")
+    @patch("trips.services.analyze.get_routes")
+    def test_timezone_offset_gives_identical_etas_and_weather_lookups(
+        self,
+        mock_get_routes,
+        mock_fetch_batch,
+        mock_get_weather,
+    ):
+        r1 = _build_mock_route("route-1", "I-80 E", 0.0, 7200.0)
+        mock_get_routes.return_value = RouteSearchResult(routes=[r1], warnings=[])
+        mock_get_weather.return_value = (
+            HourlyWeather(wind_mph=12.0, rain_in_hr=0.0, snow_in_hr=0.0),
+            False,
+        )
+
+        now_fixed = datetime(2026, 12, 10, 12, 0, 0, tzinfo=timezone.utc)
+        res_offset = analyze_trip(
+            {
+                "origin": {"lat": 40.0, "lng": -90.0},
+                "destination": {"lat": 40.0, "lng": -88.0},
+                "departure": "2026-12-10T08:00:00-06:00",
+                "load_lb": 35000,
+                "interval": 50,
+            },
+            now_utc=now_fixed,
+        )
+        batch_offset = mock_fetch_batch.call_args.args[0]
+        lookup_offset = [call.args for call in mock_get_weather.call_args_list]
+
+        mock_fetch_batch.reset_mock()
+        mock_get_weather.reset_mock()
+
+        res_utc = analyze_trip(
+            {
+                "origin": {"lat": 40.0, "lng": -90.0},
+                "destination": {"lat": 40.0, "lng": -88.0},
+                "departure": "2026-12-10T14:00:00Z",
+                "load_lb": 35000,
+                "interval": 50,
+            },
+            now_utc=now_fixed,
+        )
+        batch_utc = mock_fetch_batch.call_args.args[0]
+        lookup_utc = [call.args for call in mock_get_weather.call_args_list]
+
+        assert res_offset == res_utc
+        assert batch_offset == batch_utc
+        assert lookup_offset == lookup_utc
+
+    @patch("trips.services.analyze.get_weather_with_status")
+    @patch("trips.services.analyze.fetch_weather_batch")
+    @patch("trips.services.analyze.get_routes")
+    def test_departure_within_1h_past_treated_as_now(
+        self,
+        mock_get_routes,
+        mock_fetch_batch,
+        mock_get_weather,
+    ):
+        r1 = _build_mock_route("route-1", "I-80 E", 0.0, 7200.0)
+        mock_get_routes.return_value = RouteSearchResult(routes=[r1], warnings=[])
+        mock_get_weather.return_value = (
+            HourlyWeather(wind_mph=10.0, rain_in_hr=0.0, snow_in_hr=0.0),
+            False,
+        )
+
+        now_fixed = datetime(2026, 12, 10, 12, 0, 0, tzinfo=timezone.utc)
+        thirty_min_ago = "2026-12-10T11:30:00Z"
+
+        res = analyze_trip(
+            {
+                "origin": {"lat": 40.0, "lng": -90.0},
+                "destination": {"lat": 40.0, "lng": -88.0},
+                "departure": thirty_min_ago,
+                "load_lb": 30000,
+                "interval": 50,
+            },
+            now_utc=now_fixed,
+        )
+        assert res["routes"][0]["checkpoints"][0]["eta"] == "2026-12-10T12:00:00Z"
+
+        sixty_five_min_ago = "2026-12-10T10:55:00Z"
+        with pytest.raises(InvalidInputError) as exc_info:
+            analyze_trip(
+                {
+                    "origin": {"lat": 40.0, "lng": -90.0},
+                    "destination": {"lat": 40.0, "lng": -88.0},
+                    "departure": sixty_five_min_ago,
+                    "load_lb": 30000,
+                },
+                now_utc=now_fixed,
+            )
+        assert exc_info.value.code == "departure_in_past"
+
+    @patch("trips.services.analyze.get_weather_with_status")
+    @patch("trips.services.analyze.fetch_weather_batch")
+    @patch("trips.services.analyze.get_routes")
+    def test_beyond_horizon_weather_clamped_adds_warning(
+        self,
+        mock_get_routes,
+        mock_fetch_batch,
+        mock_get_weather,
+    ):
+        r1 = _build_mock_route("route-1", "I-80 E", 0.0, 7200.0)
+        mock_get_routes.return_value = RouteSearchResult(routes=[r1], warnings=[])
+        mock_get_weather.return_value = (
+            HourlyWeather(wind_mph=15.0, rain_in_hr=0.0, snow_in_hr=0.0),
+            True,
+        )
+
+        departure = (datetime.now(timezone.utc) + timedelta(days=14)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        client = Client()
+        response = client.post(
+            "/api/analyze",
+            data={
+                "origin": {"lat": 40.0, "lng": -90.0},
+                "destination": {"lat": 40.0, "lng": -88.0},
+                "departure": departure,
+                "load_lb": 30000,
+                "interval": 50,
+            },
+            content_type="application/json",
+        )
+        assert response.status_code == 200
+        data = response.json()
+        assert data["weather_available"] is True
+        assert any("forecast horizon" in w.lower() for w in data["warnings"])
 
     @patch("trips.services.analyze.fetch_weather_batch")
     @patch("trips.services.analyze.get_routes")
@@ -130,6 +255,19 @@ class TestAnalyzeEndpoint:
         past = (datetime.now(timezone.utc) - timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
         far_future = (datetime.now(timezone.utc) + timedelta(days=20)).strftime("%Y-%m-%dT%H:%M:%SZ")
         valid_dep = (datetime.now(timezone.utc) + timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+        resp_naive = client.post(
+            "/api/analyze",
+            data={
+                "origin": "Chicago",
+                "destination": "Denver",
+                "departure": "2026-12-10T14:00:00",
+                "load_lb": 30000,
+            },
+            content_type="application/json",
+        )
+        assert resp_naive.status_code == 400
+        assert resp_naive.json()["error"]["code"] == "invalid_departure"
 
         resp_past = client.post(
             "/api/analyze",

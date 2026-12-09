@@ -74,9 +74,11 @@ def _resolve_place_input(endpoint: str | Place, label: str) -> Place:
 def _extract_summary(legs: list[dict]) -> str:
     parts: list[str] = []
     for leg in legs:
-        name = str(leg.get("summary") or "").strip()
-        if name and (not parts or parts[-1] != name):
-            parts.append(name)
+        raw_summary = str(leg.get("summary") or "")
+        for token in raw_summary.split(","):
+            name = token.strip()
+            if name and (not parts or parts[-1] != name):
+                parts.append(name)
     return ", ".join(parts) if parts else "Driving route"
 
 

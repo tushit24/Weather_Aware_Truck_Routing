@@ -58,7 +58,10 @@ def resolve_interval(distance_miles: float, interval: int | str | None = "auto")
 
 def _normalize_utc(dt: datetime) -> datetime:
     if dt.tzinfo is None:
-        return dt.replace(tzinfo=timezone.utc)
+        raise InvalidInputError(
+            "Departure datetime must be timezone-aware.",
+            code="invalid_departure",
+        )
     return dt.astimezone(timezone.utc)
 
 

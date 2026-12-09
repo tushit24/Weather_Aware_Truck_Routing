@@ -1,15 +1,20 @@
 """Unit tests for trips.services.weather with mocked Open-Meteo HTTP calls."""
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from unittest.mock import Mock, patch
 
 from django.core.cache import cache
 import pytest
 import requests
 
-from trips.services.errors import UpstreamAPIError
+from trips.services.errors import InvalidInputError, UpstreamAPIError
 from trips.services.geocoding import Place
-from trips.services.weather import fetch_weather_batch, get_weather_at
+from trips.services.weather import (
+    WEATHER_CACHE_TTL_SECONDS,
+    fetch_weather_batch,
+    get_weather_at,
+    get_weather_with_status,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -55,8 +60,11 @@ def _mock_response(status_code: int = 200, json_data=None) -> Mock:
 
 
 class TestWeatherClient:
+    def test_cache_ttl_is_30_minutes(self):
+        assert WEATHER_CACHE_TTL_SECONDS == 1800
+
     @patch("trips.services.weather._session.get")
-    def test_fetches_exact_params_sums_rain_and_showers_and_interpolates(self, mock_get):
+    def test_wind_interpolated_while_precip_uses_covering_hour_timestamp(self, mock_get):
         t0 = int(datetime(2026, 12, 10, 12, 0, 0, tzinfo=timezone.utc).timestamp())
         t1 = t0 + 3600
         mock_get.return_value = _mock_response(
@@ -73,13 +81,16 @@ class TestWeatherClient:
         )
 
         pt = Place(lat=41.8812, lng=-87.6298, name="Chicago")
+        eta_exact = datetime.fromtimestamp(t0, tz=timezone.utc)
         eta_mid = datetime.fromtimestamp(t0 + 900, tz=timezone.utc)  # 25% through hour
 
-        fetch_weather_batch([(pt, eta_mid)])
-        weather = get_weather_at(pt, eta_mid)
+        fetch_weather_batch([(pt, eta_exact), (pt, eta_mid)])
+        w_exact = get_weather_at(pt, eta_exact)
+        w_mid, beyond = get_weather_with_status(pt, eta_mid)
 
-        # Only 1 HTTP call total; get_weather_at used cache
+        # Only 1 HTTP call total; get_weather_* used cache
         assert mock_get.call_count == 1
+        assert beyond is False
         _, kwargs = mock_get.call_args
         assert kwargs["params"]["hourly"] == "wind_speed_10m,rain,showers,snowfall"
         assert kwargs["params"]["wind_speed_unit"] == "mph"
@@ -87,10 +98,43 @@ class TestWeatherClient:
         assert kwargs["params"]["timeformat"] == "unixtime"
         assert kwargs["params"]["timezone"] == "UTC"
 
-        # 25% between (20, 0.15, 0.0) and (40, 0.45, 0.8)
-        assert weather.wind_mph == pytest.approx(25.0)
-        assert weather.rain_in_hr == pytest.approx(0.225)
-        assert weather.snow_in_hr == pytest.approx(0.20)
+        # Exact hour t0 uses t0 directly
+        assert w_exact.wind_mph == pytest.approx(20.0)
+        assert w_exact.rain_in_hr == pytest.approx(0.15)
+        assert w_exact.snow_in_hr == pytest.approx(0.0)
+
+        # 25% through (t0, t1]: wind linearly interpolated, precip uses covering ceil hour t1
+        assert w_mid.wind_mph == pytest.approx(25.0)
+        assert w_mid.rain_in_hr == pytest.approx(0.45)
+        assert w_mid.snow_in_hr == pytest.approx(0.8)
+
+    @patch("trips.services.weather._session.get")
+    def test_beyond_horizon_eta_clamps_to_last_forecast_hour(self, mock_get):
+        t0 = int(datetime(2026, 12, 10, 12, 0, 0, tzinfo=timezone.utc).timestamp())
+        t1 = t0 + 3600
+        mock_get.return_value = _mock_response(
+            200,
+            _mock_open_meteo_entry(
+                40.0,
+                -90.0,
+                times=[t0, t1],
+                winds=[12.0, 28.0],
+                rains=[0.0, 0.2],
+                showers=[0.0, 0.05],
+                snows=[0.0, 0.4],
+            ),
+        )
+
+        pt = Place(lat=40.0, lng=-90.0)
+        eta_beyond = datetime.fromtimestamp(t1, tz=timezone.utc) + timedelta(hours=6)
+
+        fetch_weather_batch([(pt, eta_beyond)])
+        weather, beyond = get_weather_with_status(pt, eta_beyond)
+
+        assert beyond is True
+        assert weather.wind_mph == pytest.approx(28.0)
+        assert weather.rain_in_hr == pytest.approx(0.25)
+        assert weather.snow_in_hr == pytest.approx(0.4)
 
     @patch("trips.services.weather._session.get")
     def test_chunks_at_50_points_and_caches_by_rounded_coord_and_hour(self, mock_get):
@@ -115,14 +159,18 @@ class TestWeatherClient:
         mock_get.side_effect = side_effect
 
         fetch_weather_batch(points)
-        # 65 unique coords -> 2 chunks (50 + 15)
         assert mock_get.call_count == 2
 
-        # Second call with coordinates rounding to same 2 decimals hits cache (0 new calls)
         near_pt = Place(lat=35.004, lng=-95.004)
         w = get_weather_at(near_pt, eta)
         assert w.wind_mph == pytest.approx(15.0)
         assert mock_get.call_count == 2
+
+    def test_naive_datetime_rejected(self):
+        pt = Place(lat=40.0, lng=-90.0)
+        naive = datetime(2026, 12, 10, 12, 0, 0)
+        with pytest.raises(InvalidInputError):
+            get_weather_at(pt, naive)
 
     @patch("trips.services.weather._session.get")
     def test_timeout_raises_upstream_error(self, mock_get):

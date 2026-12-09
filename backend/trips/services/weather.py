@@ -9,13 +9,13 @@ from typing import Sequence
 from django.core.cache import cache
 import requests
 
-from .errors import UpstreamAPIError
+from .errors import InvalidInputError, UpstreamAPIError
 from .geocoding import Place
 from .http import create_retry_session
 
 OPEN_METEO_URL = "https://api.open-meteo.com/v1/forecast"
 WEATHER_TIMEOUT_SECONDS = 15.0
-WEATHER_CACHE_TTL_SECONDS = 1800
+WEATHER_CACHE_TTL_SECONDS = 1800  # 30 minutes
 OPEN_METEO_BATCH_SIZE = 50
 OPEN_METEO_FORECAST_DAYS = 16
 CM_PER_INCH = 2.54
@@ -43,20 +43,25 @@ def _cache_key(lat_r: float, lng_r: float, hour_ts: int) -> str:
     return f"openmeteo_v1_{lat_r:.2f}_{lng_r:.2f}_{hour_ts}"
 
 
+def _last_hour_cache_key(lat_r: float, lng_r: float) -> str:
+    return f"openmeteo_last_v1_{lat_r:.2f}_{lng_r:.2f}"
+
+
 def _to_utc_timestamp(dt: datetime) -> float:
     if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
-    else:
-        dt = dt.astimezone(timezone.utc)
-    return dt.timestamp()
+        raise InvalidInputError(
+            "Weather lookup datetime must be timezone-aware.",
+            code="invalid_datetime",
+        )
+    return dt.astimezone(timezone.utc).timestamp()
 
 
-def _bracketing_hours(eta: datetime) -> tuple[int, int, float]:
+def _bracketing_hours(eta: datetime) -> tuple[int, int, float, float]:
     eta_ts = _to_utc_timestamp(eta)
     floor_hour = int(math.floor(eta_ts / 3600.0) * 3600)
     alpha = (eta_ts - floor_hour) / 3600.0
     ceil_hour = floor_hour if alpha == 0.0 else floor_hour + 3600
-    return floor_hour, ceil_hour, alpha
+    return floor_hour, ceil_hour, alpha, eta_ts
 
 
 def _fetch_open_meteo_chunk(
@@ -110,7 +115,7 @@ def _fetch_open_meteo_chunk(
                 status_code=502,
             )
 
-        cache_updates: dict[str, HourlyWeather] = {}
+        cache_updates: dict[str, object] = {}
         for (lat_r, lng_r), entry in zip(coords, entries):
             hourly = entry.get("hourly") or {}
             units = entry.get("hourly_units") or {}
@@ -127,20 +132,29 @@ def _fetch_open_meteo_chunk(
             showers = hourly.get("showers") or []
             snows = hourly.get("snowfall") or []
 
+            last_hour_ts: int | None = None
+            last_weather: HourlyWeather | None = None
+
             for i, raw_ts in enumerate(times):
                 hour_ts = int(raw_ts)
-                if allowed_hours is not None and hour_ts not in allowed_hours:
-                    continue
                 wind_val = float(winds[i] or 0.0) if i < len(winds) else 0.0
                 rain_val = float(rains[i] or 0.0) if i < len(rains) else 0.0
                 shower_val = float(showers[i] or 0.0) if i < len(showers) else 0.0
                 snow_raw = float(snows[i] or 0.0) if i < len(snows) else 0.0
 
-                cache_updates[_cache_key(lat_r, lng_r, hour_ts)] = HourlyWeather(
+                hw = HourlyWeather(
                     wind_mph=max(0.0, wind_val),
                     rain_in_hr=max(0.0, rain_val + shower_val),
                     snow_in_hr=max(0.0, snow_raw / snow_divisor),
                 )
+                last_hour_ts = hour_ts
+                last_weather = hw
+
+                if allowed_hours is None or hour_ts in allowed_hours:
+                    cache_updates[_cache_key(lat_r, lng_r, hour_ts)] = hw
+
+            if last_hour_ts is not None and last_weather is not None:
+                cache_updates[_last_hour_cache_key(lat_r, lng_r)] = (last_hour_ts, last_weather)
 
         if cache_updates:
             cache.set_many(cache_updates, timeout=WEATHER_CACHE_TTL_SECONDS)
@@ -162,7 +176,7 @@ def fetch_weather_batch(points_with_etas: Sequence[tuple[Place, datetime]]) -> N
     needed_hours_by_coord: dict[tuple[float, float], set[int]] = {}
     for place, eta in points_with_etas:
         coord = _round_coord(place)
-        floor_h, ceil_h, _ = _bracketing_hours(eta)
+        floor_h, ceil_h, _, _ = _bracketing_hours(eta)
         hours = needed_hours_by_coord.setdefault(coord, set())
         hours.add(floor_h)
         hours.add(ceil_h)
@@ -172,13 +186,21 @@ def fetch_weather_batch(points_with_etas: Sequence[tuple[Place, datetime]]) -> N
         for (lat_r, lng_r), hours in needed_hours_by_coord.items()
         for hour_ts in hours
     ]
-    cached = cache.get_many(all_keys)
-
-    missing_coords = [
-        (lat_r, lng_r)
-        for (lat_r, lng_r), hours in needed_hours_by_coord.items()
-        if any(_cache_key(lat_r, lng_r, h) not in cached for h in hours)
+    last_keys = [
+        _last_hour_cache_key(lat_r, lng_r)
+        for (lat_r, lng_r) in needed_hours_by_coord
     ]
+    cached = cache.get_many([*all_keys, *last_keys])
+
+    missing_coords: list[tuple[float, float]] = []
+    for (lat_r, lng_r), hours in needed_hours_by_coord.items():
+        if all(_cache_key(lat_r, lng_r, h) in cached for h in hours):
+            continue
+        last_entry = cached.get(_last_hour_cache_key(lat_r, lng_r))
+        if last_entry is not None and max(hours) > last_entry[0]:
+            continue
+        missing_coords.append((lat_r, lng_r))
+
     if not missing_coords:
         return
 
@@ -199,10 +221,19 @@ def fetch_weather_batch(points_with_etas: Sequence[tuple[Place, datetime]]) -> N
             future.result()
 
 
-def get_weather_at(point: Place, eta: datetime) -> HourlyWeather:
-    """Return linearly interpolated HourlyWeather at ``point`` and ``eta``."""
+def get_weather_with_status(point: Place, eta: datetime) -> tuple[HourlyWeather, bool]:
+    """Return ``(HourlyWeather, beyond_horizon)`` at ``point`` and ``eta``.
+
+    - ``wind_mph`` is linearly interpolated between bracketing hourly
+      timestamps (instantaneous value at each hour).
+    - ``rain_in_hr`` and ``snow_in_hr`` are accumulated over the preceding hour
+      in Open-Meteo, so they use the hourly timestamp covering ``eta`` (the
+      next timestamp ``>= eta``).
+    - If ``eta`` extends past the last available forecast hour, clamps to the
+      last available forecast value and returns ``beyond_horizon=True``.
+    """
     lat_r, lng_r = _round_coord(point)
-    floor_h, ceil_h, alpha = _bracketing_hours(eta)
+    floor_h, ceil_h, alpha, eta_ts = _bracketing_hours(eta)
 
     key_0 = _cache_key(lat_r, lng_r, floor_h)
     key_1 = _cache_key(lat_r, lng_r, ceil_h)
@@ -215,6 +246,9 @@ def get_weather_at(point: Place, eta: datetime) -> HourlyWeather:
         w1 = cache.get(key_1) if ceil_h != floor_h else w0
 
     if w0 is None or w1 is None:
+        last_entry = cache.get(_last_hour_cache_key(lat_r, lng_r))
+        if last_entry is not None and eta_ts > last_entry[0]:
+            return last_entry[1], True
         raise UpstreamAPIError(
             "Weather forecast does not cover the requested checkpoint ETA.",
             code="weather_horizon_unavailable",
@@ -222,10 +256,19 @@ def get_weather_at(point: Place, eta: datetime) -> HourlyWeather:
         )
 
     if alpha == 0.0 or ceil_h == floor_h:
-        return w0
+        return w0, False
 
-    return HourlyWeather(
-        wind_mph=w0.wind_mph + alpha * (w1.wind_mph - w0.wind_mph),
-        rain_in_hr=w0.rain_in_hr + alpha * (w1.rain_in_hr - w0.rain_in_hr),
-        snow_in_hr=w0.snow_in_hr + alpha * (w1.snow_in_hr - w0.snow_in_hr),
+    return (
+        HourlyWeather(
+            wind_mph=w0.wind_mph + alpha * (w1.wind_mph - w0.wind_mph),
+            rain_in_hr=w1.rain_in_hr,
+            snow_in_hr=w1.snow_in_hr,
+        ),
+        False,
     )
+
+
+def get_weather_at(point: Place, eta: datetime) -> HourlyWeather:
+    """Return HourlyWeather at ``point`` and ``eta``."""
+    weather, _ = get_weather_with_status(point, eta)
+    return weather

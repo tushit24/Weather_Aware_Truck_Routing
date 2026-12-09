@@ -17,9 +17,9 @@ from .recommend import (
 from .risk import assess_checkpoint
 from .routing import get_routes
 from .sampling import resolve_interval, sample_route_checkpoints
-from .weather import fetch_weather_batch, get_weather_at
+from .weather import fetch_weather_batch, get_weather_with_status
 
-PAST_GRACE_MINUTES = 5
+PAST_GRACE_HOURS = 1
 FORECAST_HORIZON_DAYS = 15
 
 
@@ -66,16 +66,20 @@ def _parse_departure(raw: Any, now_utc: datetime | None = None) -> datetime:
         ) from None
 
     if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
-    else:
-        dt = dt.astimezone(timezone.utc)
+        raise InvalidInputError(
+            "'departure' must include an explicit timezone offset or 'Z'.",
+            code="invalid_departure",
+        )
+    dt = dt.astimezone(timezone.utc)
 
     now = now_utc or datetime.now(timezone.utc)
-    if dt < now - timedelta(minutes=PAST_GRACE_MINUTES):
+    if dt < now - timedelta(hours=PAST_GRACE_HOURS):
         raise InvalidInputError(
-            "'departure' cannot be in the past.",
+            "'departure' cannot be more than 1 hour in the past.",
             code="departure_in_past",
         )
+    if dt < now:
+        dt = now
     if dt > now + timedelta(days=FORECAST_HORIZON_DAYS):
         raise InvalidInputError(
             f"'departure' must be within Open-Meteo's {FORECAST_HORIZON_DAYS}-day forecast horizon.",
@@ -148,6 +152,7 @@ def analyze_trip(payload: dict[str, Any], now_utc: datetime | None = None) -> di
 
     analyses: list[RouteAnalysis] = []
     serialized_routes = []
+    clamped_to_horizon = False
 
     try:
         for route, label, geom, checkpoints in zip(
@@ -157,7 +162,9 @@ def analyze_trip(payload: dict[str, Any], now_utc: datetime | None = None) -> di
             serialized_cps: list[dict[str, Any]] = []
 
             for cp in checkpoints:
-                weather = get_weather_at(cp.place, cp.eta)
+                weather, beyond_horizon = get_weather_with_status(cp.place, cp.eta)
+                if beyond_horizon:
+                    clamped_to_horizon = True
                 assessment = assess_checkpoint(
                     wind_mph=weather.wind_mph,
                     rain_in_hr=weather.rain_in_hr,
@@ -235,6 +242,11 @@ def analyze_trip(payload: dict[str, Any], now_utc: datetime | None = None) -> di
                 *warnings,
                 "Weather forecast is unavailable for part of the trip; showing routes without weather risk scoring.",
             ],
+        )
+
+    if clamped_to_horizon:
+        warnings.append(
+            "One or more checkpoint ETAs extended beyond the forecast horizon and used the latest available forecast hour."
         )
 
     recommended_id, reason = recommend_best_route(analyses)
