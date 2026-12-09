@@ -92,7 +92,11 @@ class TestAnalyzeEndpoint:
         assert route1_data["summary_stats"]["no_travel_miles"] > 0
         assert len(route1_data["checkpoints"]) >= 5
         cp0 = route1_data["checkpoints"][0]
-        assert {"lat", "lng", "mile", "eta", "weather", "risk_level", "risk_label", "reasons"} <= set(cp0.keys())
+        assert {"lat", "lng", "mile", "weight_miles", "eta", "weather", "risk_level", "risk_label", "reasons"} <= set(cp0.keys())
+
+        from trips.services.geometry import cumulative_distances
+        expected_dist = cumulative_distances(r1.geometry)[-1]
+        assert sum(cp["weight_miles"] for cp in route1_data["checkpoints"]) == pytest.approx(expected_dist, abs=0.01)
 
     @patch("trips.services.analyze.get_weather_with_status")
     @patch("trips.services.analyze.fetch_weather_batch")

@@ -14,6 +14,7 @@ from .recommend import (
     AnalyzedCheckpoint,
     RouteAnalysis,
     build_route_labels,
+    compute_checkpoint_weights,
     recommend_best_route,
     summarize_route_risk,
 )
@@ -202,8 +203,11 @@ def analyze_trip(payload: dict[str, Any], now_utc: datetime | None = None) -> di
         ):
             analyzed_cps: list[AnalyzedCheckpoint] = []
             serialized_cps: list[dict[str, Any]] = []
+            cp_weights = compute_checkpoint_weights(
+                [cp.distance_from_start for cp in checkpoints]
+            )
 
-            for cp in checkpoints:
+            for cp, weight_mi in zip(checkpoints, cp_weights):
                 weather, beyond_horizon = get_weather_with_status(cp.place, cp.eta)
                 if beyond_horizon:
                     clamped_to_horizon = True
@@ -228,6 +232,7 @@ def analyze_trip(payload: dict[str, Any], now_utc: datetime | None = None) -> di
                         "lat": round(cp.place.lat, 5),
                         "lng": round(cp.place.lng, 5),
                         "mile": round(cp.distance_from_start, 2),
+                        "weight_miles": round(weight_mi, 4),
                         "eta": _format_iso_utc(cp.eta),
                         "weather": {
                             "wind_mph": round(weather.wind_mph, 2),
@@ -319,6 +324,9 @@ def _build_weather_unavailable_response(
     for route, label, geom, checkpoints in zip(
         routes, labels, geometries, sampled_by_route
     ):
+        cp_weights = compute_checkpoint_weights(
+            [cp.distance_from_start for cp in checkpoints]
+        )
         serialized_routes.append(
             {
                 "id": route.id,
@@ -333,13 +341,14 @@ def _build_weather_unavailable_response(
                         "lat": round(cp.place.lat, 5),
                         "lng": round(cp.place.lng, 5),
                         "mile": round(cp.distance_from_start, 2),
+                        "weight_miles": round(weight_mi, 4),
                         "eta": _format_iso_utc(cp.eta),
                         "weather": None,
                         "risk_level": None,
                         "risk_label": None,
                         "reasons": [],
                     }
-                    for cp in checkpoints
+                    for cp, weight_mi in zip(checkpoints, cp_weights)
                 ],
             }
         )

@@ -27,6 +27,7 @@ export interface AnalyzeCheckpoint {
   lat: number;
   lng: number;
   mile: number;
+  weight_miles: number;
   eta: string;
   weather: CheckpointWeather | null;
   risk_level: RiskLevel | null;

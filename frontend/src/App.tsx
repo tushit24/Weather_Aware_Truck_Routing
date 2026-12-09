@@ -8,27 +8,36 @@ import {
   type AnalyzeResponse,
   type Place,
 } from './api/client';
+import { RouteCard } from './components/RouteCard';
+import { RouteMap } from './components/RouteMap';
 import { TripForm, type TripFormValues } from './components/TripForm';
 import { formatIsoForDisplay } from './utils/datetime';
-
-function formatDuration(seconds: number): string {
-  const totalMins = Math.round(seconds / 60);
-  const hours = Math.floor(totalMins / 60);
-  const mins = totalMins % 60;
-  return hours > 0 ? `${hours}h ${mins}m` : `${mins}m`;
-}
 
 export function App() {
   const activeControllerRef = useRef<AbortController | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [submittedDepartureIso, setSubmittedDepartureIso] = useState<string | null>(null);
   const [analysisResult, setAnalysisResult] = useState<AnalyzeResponse | null>(null);
-  const [showRawJson, setShowRawJson] = useState(false);
+  const [selectedRouteId, setSelectedRouteId] = useState<string | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
     void warmUpHealth(controller.signal);
     return () => controller.abort();
+  }, []);
+
+  // Dev-only ?demo=1 loader; completely stripped from production builds
+  useEffect(() => {
+    if (!import.meta.env.DEV) {
+      return;
+    }
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('demo') === '1') {
+      void import('./dev/demoAnalysis').then(({ DEMO_ANALYSIS }) => {
+        setAnalysisResult(DEMO_ANALYSIS);
+        setSelectedRouteId(DEMO_ANALYSIS.recommended_route_id);
+      });
+    }
   }, []);
 
   const analyzeMutation = useMutation({
@@ -84,6 +93,9 @@ export function App() {
       setErrorMessage(null);
       setSubmittedDepartureIso(departureIso);
       setAnalysisResult(data);
+      setSelectedRouteId(
+        data.recommended_route_id || data.routes[0]?.id || null,
+      );
     },
     onError: (err) => {
       if ((err as Error).name === 'AbortError') {
@@ -107,8 +119,8 @@ export function App() {
 
   return (
     <div className="flex min-h-screen flex-col bg-slate-950 text-slate-100 lg:h-screen lg:flex-row lg:overflow-hidden">
-      {/* Left Sidebar: Form & Results */}
-      <aside className="flex w-full flex-col border-b border-slate-800 bg-slate-900/70 lg:w-[440px] lg:shrink-0 lg:border-b-0 lg:border-r lg:overflow-y-auto">
+      {/* Left Sidebar: Form & Route Results */}
+      <aside className="flex w-full flex-col border-b border-slate-800 bg-slate-900/75 lg:w-[440px] lg:shrink-0 lg:border-b-0 lg:border-r lg:overflow-y-auto">
         <header className="border-b border-slate-800 px-5 py-4">
           <h1 className="text-lg font-bold tracking-tight text-white">
             Weather-Aware Truck Routing
@@ -171,7 +183,7 @@ export function App() {
             <section className="space-y-3 border-t border-slate-800 pt-4">
               <div className="rounded-lg border border-emerald-500/30 bg-emerald-950/30 p-3">
                 <div className="text-[11px] font-semibold uppercase tracking-wider text-emerald-400">
-                  Recommendation
+                  Why Recommended Route Won
                 </div>
                 <p className="mt-1 text-xs leading-relaxed text-slate-200">
                   {analysisResult.recommendation_reason}
@@ -179,103 +191,31 @@ export function App() {
               </div>
 
               <div className="space-y-2.5">
-                {analysisResult.routes.map((route) => {
-                  const isRecommended =
-                    route.id === analysisResult.recommended_route_id;
-                  return (
-                    <div
-                      key={route.id}
-                      className={`rounded-lg border p-3 ${
-                        isRecommended
-                          ? 'border-sky-500/60 bg-slate-800/80'
-                          : 'border-slate-800 bg-slate-900/70'
-                      }`}
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <div className="text-xs font-semibold text-white">
-                            {route.label}
-                          </div>
-                          <div className="mt-0.5 text-[11px] text-slate-400">
-                            {route.distance_miles.toFixed(1)} mi ·{' '}
-                            {formatDuration(route.duration_seconds)} ·{' '}
-                            {route.checkpoints.length} checkpoints
-                          </div>
-                        </div>
-                        {isRecommended ? (
-                          <span className="shrink-0 rounded bg-sky-500/20 px-2 py-0.5 text-[10px] font-semibold uppercase text-sky-300">
-                            Recommended
-                          </span>
-                        ) : null}
-                      </div>
-
-                      {route.summary_stats ? (
-                        <div className="mt-2 grid grid-cols-4 gap-1.5 text-center text-[11px]">
-                          <div className="rounded bg-slate-950/70 px-1.5 py-1">
-                            <div className="text-slate-400">No Travel</div>
-                            <div className="font-semibold text-rose-300">
-                              {route.summary_stats.no_travel_miles.toFixed(1)} mi
-                            </div>
-                          </div>
-                          <div className="rounded bg-slate-950/70 px-1.5 py-1">
-                            <div className="text-slate-400">Severe</div>
-                            <div className="font-semibold text-orange-300">
-                              {route.summary_stats.severe_miles.toFixed(1)} mi
-                            </div>
-                          </div>
-                          <div className="rounded bg-slate-950/70 px-1.5 py-1">
-                            <div className="text-slate-400">High</div>
-                            <div className="font-semibold text-amber-300">
-                              {route.summary_stats.high_miles.toFixed(1)} mi
-                            </div>
-                          </div>
-                          <div className="rounded bg-slate-950/70 px-1.5 py-1">
-                            <div className="text-slate-400">Avg Risk</div>
-                            <div className="font-semibold text-slate-100">
-                              {route.summary_stats.avg_risk.toFixed(2)}
-                            </div>
-                          </div>
-                        </div>
-                      ) : null}
-                    </div>
-                  );
-                })}
-              </div>
-
-              <div>
-                <button
-                  type="button"
-                  onClick={() => setShowRawJson((prev) => !prev)}
-                  className="text-xs font-medium text-sky-400 hover:text-sky-300"
-                >
-                  {showRawJson ? 'Hide raw JSON payload' : 'Show raw JSON payload'}
-                </button>
-                {showRawJson ? (
-                  <pre className="mt-2 max-h-64 overflow-auto rounded-lg border border-slate-800 bg-slate-950 p-3 text-[11px] text-slate-300">
-                    {JSON.stringify(analysisResult, null, 2)}
-                  </pre>
-                ) : null}
+                {analysisResult.routes.map((route, idx) => (
+                  <RouteCard
+                    key={route.id}
+                    route={route}
+                    index={idx}
+                    isSelected={route.id === selectedRouteId}
+                    isRecommended={
+                      route.id === analysisResult.recommended_route_id
+                    }
+                    onSelect={() => setSelectedRouteId(route.id)}
+                  />
+                ))}
               </div>
             </section>
           ) : null}
         </div>
       </aside>
 
-      {/* Right Pane: Map Stub */}
-      <main className="relative flex min-h-[340px] flex-1 items-center justify-center bg-slate-950 p-6 lg:min-h-0">
-        <div className="max-w-md rounded-xl border border-dashed border-slate-700 bg-slate-900/50 p-6 text-center">
-          <div className="text-xs font-semibold uppercase tracking-widest text-sky-400">
-            Map Canvas Stub
-          </div>
-          <h2 className="mt-2 text-base font-semibold text-white">
-            Interactive Corridor Map Coming Next
-          </h2>
-          <p className="mt-1.5 text-xs leading-relaxed text-slate-400">
-            {analysisResult
-              ? `Loaded ${analysisResult.routes.length} route(s) (route_set_id: ${analysisResult.route_set_id ?? 'none'}). Mapbox GL routes, checkpoint markers, and 0–48h heatmap layer will render here.`
-              : 'Enter an origin, destination, departure time, and truck load weight on the left to analyze 3 routes and weather checkpoints.'}
-          </p>
-        </div>
+      {/* Right Pane: Interactive Mapbox GL JS Map */}
+      <main className="relative flex min-h-[420px] flex-1 lg:min-h-0">
+        <RouteMap
+          analysis={analysisResult}
+          selectedRouteId={selectedRouteId}
+          onSelectRoute={setSelectedRouteId}
+        />
       </main>
     </div>
   );

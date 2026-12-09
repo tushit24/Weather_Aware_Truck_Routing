@@ -148,6 +148,18 @@ class TestRecommendationEngine:
         assert rec_id == "route-2"
         assert "average risk" in reason.lower()
 
+    def test_all_low_risk_returns_clean_recommendation_reason(self):
+        r1 = _make_route("route-1", "I-80", 100.0, 6000.0)
+        r2 = _make_route("route-2", "I-88", 110.0, 6600.0)
+        cps = [_cp(0.0, RiskLevel.LOW), _cp(100.0, RiskLevel.LOW)]
+        a1 = RouteAnalysis(r1, "Fastest · via I-80", cps, summarize_route_risk(cps))
+        a2 = RouteAnalysis(r2, "via I-88 (+10 mi, +10m)", cps, summarize_route_risk(cps))
+
+        rec_id, reason = recommend_best_route([a1, a2])
+        assert rec_id == "route-1"
+        assert reason == "All routes are Low risk; the fastest route is recommended."
+        assert "Fastest ·" not in reason
+
     def test_build_route_labels_collapses_duplicate_roads_and_distinguishes_routes(self):
         r1 = _make_route("route-1", "I 80, I 80", 1000.0, 56000.0)
         r2 = _make_route("route-2", "I 88 West, I 80, I 80, I 76 West", 1025.0, 60200.0)
