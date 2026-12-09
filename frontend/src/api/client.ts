@@ -129,6 +129,25 @@ export class ApiClientError extends Error {
 }
 
 async function parseErrorResponse(response: Response): Promise<ApiClientError> {
+  if (response.status === 429) {
+    try {
+      const data = (await response.json()) as ApiErrorPayload;
+      const message =
+        data?.error?.message ||
+        'Too many requests. Please wait a moment and try again.';
+      return new ApiClientError(
+        message,
+        data?.error?.code || 'rate_limit_exceeded',
+        429,
+      );
+    } catch {
+      return new ApiClientError(
+        'Too many requests. Please wait a moment and try again.',
+        'rate_limit_exceeded',
+        429,
+      );
+    }
+  }
   try {
     const data = (await response.json()) as ApiErrorPayload;
     const message =

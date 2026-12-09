@@ -1,9 +1,10 @@
-from rest_framework.decorators import api_view
+from rest_framework.decorators import api_view, throttle_classes
 from rest_framework.response import Response
 
 from .services.analyze import analyze_trip
 from .services.geocoding import parse_coordinate_string, suggest_places
 from .services.heatmap import generate_heatmap
+from .throttles import AnalyzeRateThrottle, GeocodeRateThrottle, HeatmapRateThrottle
 
 
 @api_view(["GET"])
@@ -13,6 +14,7 @@ def health(request):
 
 
 @api_view(["GET"])
+@throttle_classes([GeocodeRateThrottle])
 def geocode(request):
     """Forward-geocode US autocomplete endpoint: GET /api/geocode?q=...&proximity=lat,lng"""
     query = request.query_params.get("q", "")
@@ -24,6 +26,7 @@ def geocode(request):
 
 
 @api_view(["POST"])
+@throttle_classes([AnalyzeRateThrottle])
 def analyze(request):
     """Analyze 3 route options for weather and load risk: POST /api/analyze."""
     result = analyze_trip(request.data)
@@ -31,6 +34,7 @@ def analyze(request):
 
 
 @api_view(["GET", "POST"])
+@throttle_classes([HeatmapRateThrottle])
 def heatmap(request):
     """Return 49-hour corridor weather risk heatmap: GET/POST /api/heatmap."""
     if request.method == "GET":

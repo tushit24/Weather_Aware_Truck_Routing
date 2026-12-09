@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import type { MapRef } from 'react-map-gl/mapbox';
 import {
@@ -11,11 +11,18 @@ import {
   type HeatmapResponse,
   type Place,
 } from './api/client';
-import { HeatmapOverlay } from './components/HeatmapOverlay';
 import { RouteCard } from './components/RouteCard';
-import { RouteMap } from './components/RouteMap';
 import { TripForm, type TripFormValues } from './components/TripForm';
 import { formatIsoForDisplay } from './utils/datetime';
+
+const RouteMap = lazy(() =>
+  import('./components/RouteMap').then((mod) => ({ default: mod.RouteMap })),
+);
+const HeatmapOverlay = lazy(() =>
+  import('./components/HeatmapOverlay').then((mod) => ({
+    default: mod.HeatmapOverlay,
+  })),
+);
 
 interface HeatmapParamsSnapshot {
   routeSetId: string | null;
@@ -316,22 +323,30 @@ export function App() {
 
       {/* Right Pane: Interactive Mapbox GL JS Map + Isolated Heatmap Slider */}
       <main className="relative flex min-h-[420px] flex-1 lg:min-h-0">
-        <RouteMap
-          mapRef={mapRef}
-          onMapLoad={handleMapLoad}
-          mapLoaded={mapLoaded}
-          analysis={analysisResult}
-          selectedRouteId={selectedRouteId}
-          onSelectRoute={setSelectedRouteId}
-        />
-        <HeatmapOverlay
-          mapRef={mapRef}
-          mapLoaded={mapLoaded}
-          heatmap={heatmapResult}
-          isLoading={heatmapLoading}
-          error={heatmapError}
-          onRetry={handleRetryHeatmap}
-        />
+        <Suspense
+          fallback={
+            <div className="flex h-full w-full items-center justify-center bg-slate-950 text-xs text-slate-400">
+              Loading interactive map...
+            </div>
+          }
+        >
+          <RouteMap
+            mapRef={mapRef}
+            onMapLoad={handleMapLoad}
+            mapLoaded={mapLoaded}
+            analysis={analysisResult}
+            selectedRouteId={selectedRouteId}
+            onSelectRoute={setSelectedRouteId}
+          />
+          <HeatmapOverlay
+            mapRef={mapRef}
+            mapLoaded={mapLoaded}
+            heatmap={heatmapResult}
+            isLoading={heatmapLoading}
+            error={heatmapError}
+            onRetry={handleRetryHeatmap}
+          />
+        </Suspense>
       </main>
     </div>
   );

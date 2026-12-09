@@ -99,8 +99,18 @@ _raw_cors = os.environ.get(
 )
 CORS_ALLOWED_ORIGINS = [origin.strip() for origin in _raw_cors.split(",") if origin.strip()]
 
+# NOTE: Route-set, weather, and DRF throttle counters use in-process LocMemCache,
+# so throttle counts are per-worker (run gunicorn with --workers 1). Set
+# NUM_PROXIES > 0 when deployed behind reverse proxies so X-Forwarded-For
+# extracts the true client IP from the right.
 REST_FRAMEWORK = {
     "EXCEPTION_HANDLER": "trips.exceptions.custom_exception_handler",
+    "NUM_PROXIES": int(os.environ.get("NUM_PROXIES", "0")),
+    "DEFAULT_THROTTLE_RATES": {
+        "geocode": os.environ.get("THROTTLE_RATE_GEOCODE", "120/min"),
+        "analyze": os.environ.get("THROTTLE_RATE_ANALYZE", "20/min"),
+        "heatmap": os.environ.get("THROTTLE_RATE_HEATMAP", "20/min"),
+    },
 }
 
 CACHES = {
