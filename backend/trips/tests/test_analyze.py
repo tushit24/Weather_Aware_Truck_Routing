@@ -1,11 +1,11 @@
 """Integration tests for POST /api/analyze with mocked routing and weather."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 
+import pytest
 from django.core.cache import cache
 from django.test import Client
-import pytest
 
 from trips.services.analyze import analyze_trip
 from trips.services.errors import InvalidInputError, UpstreamAPIError
@@ -61,7 +61,7 @@ class TestAnalyzeEndpoint:
 
         mock_get_weather.side_effect = weather_for_point
 
-        departure = (datetime.now(timezone.utc) + timedelta(hours=4)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        departure = (datetime.now(UTC) + timedelta(hours=4)).strftime("%Y-%m-%dT%H:%M:%SZ")
         client = Client()
         response = client.post(
             "/api/analyze",
@@ -114,7 +114,7 @@ class TestAnalyzeEndpoint:
             False,
         )
 
-        now_fixed = datetime(2026, 12, 10, 12, 0, 0, tzinfo=timezone.utc)
+        now_fixed = datetime(2026, 12, 10, 12, 0, 0, tzinfo=UTC)
         res_offset = analyze_trip(
             {
                 "origin": {"lat": 40.0, "lng": -90.0},
@@ -164,7 +164,7 @@ class TestAnalyzeEndpoint:
             False,
         )
 
-        now_fixed = datetime(2026, 12, 10, 12, 0, 0, tzinfo=timezone.utc)
+        now_fixed = datetime(2026, 12, 10, 12, 0, 0, tzinfo=UTC)
         thirty_min_ago = "2026-12-10T11:30:00Z"
 
         res = analyze_trip(
@@ -208,7 +208,7 @@ class TestAnalyzeEndpoint:
             True,
         )
 
-        departure = (datetime.now(timezone.utc) + timedelta(days=14)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        departure = (datetime.now(UTC) + timedelta(days=14)).strftime("%Y-%m-%dT%H:%M:%SZ")
         client = Client()
         response = client.post(
             "/api/analyze",
@@ -234,7 +234,7 @@ class TestAnalyzeEndpoint:
         mock_get_routes.return_value = RouteSearchResult(routes=[r1, r2], warnings=[])
         mock_fetch_batch.side_effect = UpstreamAPIError("Open-Meteo unavailable", status_code=502)
 
-        departure = (datetime.now(timezone.utc) + timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        departure = (datetime.now(UTC) + timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
         client = Client()
         response = client.post(
             "/api/analyze/",
@@ -258,9 +258,9 @@ class TestAnalyzeEndpoint:
 
     def test_input_validation_errors(self):
         client = Client()
-        past = (datetime.now(timezone.utc) - timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
-        far_future = (datetime.now(timezone.utc) + timedelta(days=20)).strftime("%Y-%m-%dT%H:%M:%SZ")
-        valid_dep = (datetime.now(timezone.utc) + timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        past = (datetime.now(UTC) - timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        far_future = (datetime.now(UTC) + timedelta(days=20)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        valid_dep = (datetime.now(UTC) + timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
         resp_naive = client.post(
             "/api/analyze",
@@ -301,7 +301,7 @@ class TestAnalyzeEndpoint:
 
     def test_same_origin_destination_returns_400(self):
         client = Client()
-        valid_dep = (datetime.now(timezone.utc) + timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        valid_dep = (datetime.now(UTC) + timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
         resp = client.post(
             "/api/analyze",
             data={
@@ -340,7 +340,7 @@ class TestAnalyzeEndpoint:
             return HourlyWeather(wind_mph=10.0, rain_in_hr=0.0, snow_in_hr=0.0), False
 
         mock_get_weather.side_effect = weather_for_point
-        dep = (datetime.now(timezone.utc) + timedelta(hours=3)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        dep = (datetime.now(UTC) + timedelta(hours=3)).strftime("%Y-%m-%dT%H:%M:%SZ")
         client = Client()
 
         resp_light = client.post(
@@ -390,7 +390,7 @@ class TestAnalyzeEndpoint:
             HourlyWeather(wind_mph=10.0, rain_in_hr=0.0, snow_in_hr=0.0),
             False,
         )
-        dep = (datetime.now(timezone.utc) + timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        dep = (datetime.now(UTC) + timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
         client = Client()
 
         # 1. Short trip under 10 miles (4 miles) + 1 lb load

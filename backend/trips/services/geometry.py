@@ -1,9 +1,9 @@
 """Pure, framework-free geospatial geometry helpers for [lng, lat] polylines."""
 
-from bisect import bisect_right
-from dataclasses import dataclass
 import math
-from typing import Sequence
+from bisect import bisect_right
+from collections.abc import Sequence
+from dataclasses import dataclass
 
 EARTH_RADIUS_MILES = 3958.7613
 

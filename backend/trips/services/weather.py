@@ -1,14 +1,14 @@
 """Open-Meteo weather client with coordinate batching, caching, and ETA interpolation."""
 
-from concurrent.futures import ThreadPoolExecutor
-from dataclasses import asdict, dataclass
-from datetime import datetime, timedelta, timezone
 import logging
 import math
-from typing import Sequence
+from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import asdict, dataclass
+from datetime import UTC, datetime, timedelta
 
-from django.core.cache import cache
 import requests
+from django.core.cache import cache
 
 from .errors import InvalidInputError, UpstreamAPIError
 from .geocoding import Place
@@ -56,7 +56,7 @@ def _to_utc_timestamp(dt: datetime) -> float:
             "Weather lookup datetime must be timezone-aware.",
             code="invalid_datetime",
         )
-    return dt.astimezone(timezone.utc).timestamp()
+    return dt.astimezone(UTC).timestamp()
 
 
 def _bracketing_hours(eta: datetime) -> tuple[int, int, float, float]:
@@ -68,12 +68,12 @@ def _bracketing_hours(eta: datetime) -> tuple[int, int, float, float]:
 
 
 def _compute_date_window(all_hours: Sequence[int]) -> tuple[str, str]:
-    now_date = datetime.now(timezone.utc).date()
+    now_date = datetime.now(UTC).date()
     min_allowed = now_date - timedelta(days=1)
     max_allowed = now_date + timedelta(days=OPEN_METEO_FORECAST_DAYS - 1)
 
-    req_start = datetime.fromtimestamp(min(all_hours), tz=timezone.utc).date()
-    req_end = datetime.fromtimestamp(max(all_hours), tz=timezone.utc).date()
+    req_start = datetime.fromtimestamp(min(all_hours), tz=UTC).date()
+    req_end = datetime.fromtimestamp(max(all_hours), tz=UTC).date()
 
     start_date = max(min_allowed, min(req_start, max_allowed))
     end_date = max(start_date, min(req_end, max_allowed))
@@ -188,14 +188,14 @@ def _fetch_open_meteo_chunk(
             end_date_limit_ts = (
                 int(
                     datetime.strptime(date_window[1], "%Y-%m-%d")
-                    .replace(tzinfo=timezone.utc)
+                    .replace(tzinfo=UTC)
                     .timestamp()
                 )
                 + 23 * 3600
                 if date_window is not None
                 else None
             )
-            max_horizon_date = datetime.now(timezone.utc).date() + timedelta(
+            max_horizon_date = datetime.now(UTC).date() + timedelta(
                 days=OPEN_METEO_FORECAST_DAYS - 1
             )
             is_full_horizon_request = (

@@ -1,9 +1,9 @@
 """ETA-based checkpoint sampling along driving route geometries."""
 
 from bisect import bisect_right
+from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
-from typing import Sequence
+from datetime import UTC, datetime, timedelta
 
 from .errors import InvalidInputError
 from .geocoding import Place
@@ -23,7 +23,11 @@ class SampledCheckpoint:
 
 
 def resolve_interval(distance_miles: float, interval: int | str | None = "auto") -> int:
-    """Resolve sampling interval in miles from explicit 10/25/50 or 'auto'."""
+    """Resolve checkpoint spacing in miles from 10/25/50 or 'auto'.
+
+    Auto spacing rules: <= 100 mi uses 10 mi, <= 500 mi uses 25 mi,
+    and > 500 mi uses 50 mi.
+    """
     if interval is None:
         interval = "auto"
 
@@ -62,7 +66,7 @@ def _normalize_utc(dt: datetime) -> datetime:
             "Departure datetime must be timezone-aware.",
             code="invalid_departure",
         )
-    return dt.astimezone(timezone.utc)
+    return dt.astimezone(UTC)
 
 
 def _cumulative_durations(segment_durations: Sequence[float]) -> list[float]:
@@ -100,7 +104,12 @@ def sample_route_checkpoints(
     departure: datetime,
     interval: int | str | None = "auto",
 ) -> list[SampledCheckpoint]:
-    """Sample checkpoints along ``route`` with ETAs interpolated from segment_durations."""
+    """Sample checkpoints along ``route`` with ETAs interpolated from segment_durations.
+
+    Always includes origin and destination. Each checkpoint's ETA equals
+    ``departure`` plus the cumulative Mapbox segment durations interpolated
+    within the enclosing polyline segment by distance.
+    """
     dep_utc = _normalize_utc(departure)
     step_miles = resolve_interval(route.distance_miles, interval)
 

@@ -1,0 +1,7 @@
+target-version = "py313"
+line-length = 100
+exclude = [".venv", "__pycache__"]
+
+[lint]
+select = ["E", "F", "I", "UP", "B", "W"]
+ignore = ["E501", "B905"]

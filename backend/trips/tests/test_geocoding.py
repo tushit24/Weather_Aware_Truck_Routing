@@ -2,12 +2,17 @@
 
 from unittest.mock import Mock, patch
 
-from django.core.cache import cache
-from django.test import Client
 import pytest
 import requests
+from django.core.cache import cache
+from django.test import Client
 
-from trips.services.errors import ConfigurationError, InvalidInputError, NotFoundError, UpstreamAPIError
+from trips.services.errors import (
+    ConfigurationError,
+    InvalidInputError,
+    NotFoundError,
+    UpstreamAPIError,
+)
 from trips.services.geocoding import Place, _session, resolve_place, suggest_places
 
 

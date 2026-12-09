@@ -1,19 +1,18 @@
 """Unit and integration tests for corridor heatmap generation and GET/POST /api/heatmap."""
 
-from datetime import datetime, timedelta, timezone
 import gzip
 import json
+from datetime import UTC, datetime, timedelta
 from unittest.mock import Mock, patch
 
+import pytest
 from django.core.cache import cache
 from django.test import Client
-import pytest
 
 from trips.services.geometry import haversine, perpendicular_offset
 from trips.services.heatmap import build_corridor_grid
 from trips.services.risk import assess_checkpoint
 from trips.services.routing import RouteOption, RouteSearchResult
-from trips.services.weather import HourlyWeather
 
 
 @pytest.fixture(autouse=True)
@@ -95,7 +94,7 @@ class TestHeatmapEndpoint:
         r2 = _build_long_route("route-2", "I-88", 20.0, length_deg=2.0)
         mock_get_routes.return_value = RouteSearchResult(routes=[r1, r2], warnings=[])
 
-        dep_dt = (datetime.now(timezone.utc) + timedelta(hours=2)).replace(minute=35, second=15, microsecond=0)
+        dep_dt = (datetime.now(UTC) + timedelta(hours=2)).replace(minute=35, second=15, microsecond=0)
         floored_dt = dep_dt.replace(minute=0, second=0, microsecond=0)
         start_ts = int(floored_dt.timestamp())
 
@@ -148,7 +147,7 @@ class TestHeatmapEndpoint:
         r1 = _build_long_route("route-1", "I-80", 0.0, length_deg=1.5)
         mock_analyze_get_routes.return_value = RouteSearchResult(routes=[r1], warnings=[])
 
-        dep_dt = (datetime.now(timezone.utc) + timedelta(hours=2)).replace(minute=0, second=0, microsecond=0)
+        dep_dt = (datetime.now(UTC) + timedelta(hours=2)).replace(minute=0, second=0, microsecond=0)
         start_ts = int(dep_dt.timestamp())
         mock_weather_get.side_effect = lambda url, params, timeout: _mock_open_meteo_response(
             params["latitude"], params["longitude"], start_ts, wind=10.0, rain=0.0, snow=0.0
@@ -187,7 +186,7 @@ class TestHeatmapEndpoint:
         ]
         mock_get_routes.return_value = RouteSearchResult(routes=routes, warnings=[])
 
-        dep_dt = (datetime.now(timezone.utc) + timedelta(hours=2)).replace(minute=0, second=0, microsecond=0)
+        dep_dt = (datetime.now(UTC) + timedelta(hours=2)).replace(minute=0, second=0, microsecond=0)
         start_ts = int(dep_dt.timestamp())
 
         call_num = 0
@@ -251,7 +250,7 @@ class TestHeatmapEndpoint:
         r1 = _build_long_route("route-1", "I-80", 0.0, length_deg=1.5)
         mock_get_routes.return_value = RouteSearchResult(routes=[r1], warnings=[])
 
-        dep_dt = (datetime.now(timezone.utc) + timedelta(hours=2)).replace(minute=0, second=0, microsecond=0)
+        dep_dt = (datetime.now(UTC) + timedelta(hours=2)).replace(minute=0, second=0, microsecond=0)
         start_ts = int(dep_dt.timestamp())
         mock_weather_get.side_effect = lambda url, params, timeout: _mock_open_meteo_response(
             params["latitude"], params["longitude"], start_ts, wind=10.0
@@ -278,7 +277,7 @@ class TestHeatmapEndpoint:
 
     def test_unknown_route_set_id_without_origin_destination_returns_400(self):
         client = Client()
-        dep_dt = (datetime.now(timezone.utc) + timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        dep_dt = (datetime.now(UTC) + timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
         resp = client.post(
             "/api/heatmap",
             data={
@@ -306,7 +305,7 @@ class TestHeatmapEndpoint:
         mock_weather_get.return_value = fail_resp
 
         client = Client()
-        dep_dt = (datetime.now(timezone.utc) + timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        dep_dt = (datetime.now(UTC) + timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
         resp = client.post(
             "/api/heatmap",
             data={

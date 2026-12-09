@@ -16,6 +16,7 @@ pytest==9.2.0
 pytest-django==4.14.0
 python-dotenv==1.2.4
 requests==2.34.2
+ruff==0.17.6
 sqlparse==0.6.1
 tzdata==2026.6
 whitenoise==6.12.0

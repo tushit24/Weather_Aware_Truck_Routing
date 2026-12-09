@@ -1,6 +1,6 @@
 """Unit tests for trips.services.recommend (mile weights, ranking, ties, No Travel)."""
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 
@@ -19,7 +19,7 @@ from trips.services.routing import RouteOption
 from trips.services.sampling import sample_route_checkpoints
 from trips.services.weather import HourlyWeather
 
-ETA = datetime(2026, 12, 10, 12, 0, 0, tzinfo=timezone.utc)
+ETA = datetime(2026, 12, 10, 12, 0, 0, tzinfo=UTC)
 
 
 def _make_route(route_id: str, summary: str, dist: float, dur: float) -> RouteOption:

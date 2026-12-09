@@ -1,8 +1,8 @@
 """Mile-weighted route risk aggregation, labeling, and recommendation ranking."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Sequence
 
 from .risk import CheckpointAssessment, RiskLevel
 from .routing import RouteOption

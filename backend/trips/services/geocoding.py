@@ -1,14 +1,14 @@
 """Mapbox forward-geocoding service with US focus, proximity, retries, and caching."""
 
-from dataclasses import asdict, dataclass
 import hashlib
 import math
 import os
 import re
+from dataclasses import asdict, dataclass
 from urllib.parse import quote
 
-from django.core.cache import cache
 import requests
+from django.core.cache import cache
 
 from .errors import (
     ConfigurationError,

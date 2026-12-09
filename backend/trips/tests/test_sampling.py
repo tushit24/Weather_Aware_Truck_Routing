@@ -1,6 +1,6 @@
 """Unit tests for trips.services.sampling including hand-computed ETA check."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -51,7 +51,7 @@ class TestSampleRouteCheckpoints:
             segment_distances=[seg0_mi, seg1_mi],
         )
 
-        departure = datetime(2026, 12, 10, 12, 0, 0, tzinfo=timezone.utc)
+        departure = datetime(2026, 12, 10, 12, 0, 0, tzinfo=UTC)
         # Interval 10 mi -> checkpoints at 0, 10, 20 mi; let's also test midpoint via 10 mi
         #Wait: use interval=10? Better: make 3 segments or check interval=10 and manually verify:
         # With interval=10: 0 mi -> +0s, 10 mi -> +600s, 20 mi -> +1800s.
@@ -83,7 +83,7 @@ class TestSampleRouteCheckpoints:
             segment_durations=[600.0, 1200.0],
             segment_distances=[15.0, 15.0],
         )
-        departure = datetime(2026, 12, 10, 12, 0, 0, tzinfo=timezone.utc)
+        departure = datetime(2026, 12, 10, 12, 0, 0, tzinfo=UTC)
         checkpoints = sample_route_checkpoints(route, departure, interval=10)
 
         # Checkpoints at 0, 10, 20, 30 mi:

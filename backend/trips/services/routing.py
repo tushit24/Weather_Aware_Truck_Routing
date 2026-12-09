@@ -1,9 +1,9 @@
 """Mapbox Directions routing service returning distinct driving route options."""
 
+import os
+from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
-import os
-from typing import Sequence
 
 import requests
 

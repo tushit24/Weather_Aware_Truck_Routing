@@ -1,9 +1,10 @@
 """Corridor grid generation and 49-hour weather-risk heatmap service."""
 
-from datetime import datetime, timedelta
 import gzip
 import json
-from typing import Any, Sequence
+from collections.abc import Sequence
+from datetime import datetime, timedelta
+from typing import Any
 
 from django.conf import settings
 from django.core.cache import cache

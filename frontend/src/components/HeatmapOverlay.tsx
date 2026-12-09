@@ -1,6 +1,10 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { MapRef } from 'react-map-gl/mapbox';
-import type { HeatmapCondition, HeatmapResponse, RiskLevel } from '../api/client';
+import type {
+  HeatmapCondition,
+  HeatmapResponse,
+  RiskLevel,
+} from '../api/client';
 import {
   buildBaseHeatmapCollection,
   buildHeatmapFrameData,
@@ -59,6 +63,7 @@ export const HeatmapOverlay = memo(function HeatmapOverlay({
 
   // Refs for zero-re-render rAF scrubbing
   const currentHourRef = useRef(0);
+  const visibleRef = useRef(visible);
   const rafIdRef = useRef<number | null>(null);
   const sliderRef = useRef<HTMLInputElement | null>(null);
   const forecastLabelRef = useRef<HTMLSpanElement | null>(null);
@@ -86,7 +91,11 @@ export const HeatmapOverlay = memo(function HeatmapOverlay({
       const clamped = Math.max(0, Math.min(maxHour, hourIndex));
       currentHourRef.current = clamped;
 
-      const labels = formatHeatmapHourLabel(heatmap.start_time, clamped, maxHour);
+      const labels = formatHeatmapHourLabel(
+        heatmap.start_time,
+        clamped,
+        maxHour,
+      );
       if (sliderRef.current) {
         sliderRef.current.value = String(clamped);
         sliderRef.current.setAttribute('aria-valuetext', labels.ariaValueText);
@@ -100,8 +109,7 @@ export const HeatmapOverlay = memo(function HeatmapOverlay({
 
       const map = mapRef.current?.getMap();
       const source = map?.getSource(HEATMAP_SOURCE_ID) as
-        | { setData: (data: unknown) => void }
-        | undefined;
+        { setData: (data: unknown) => void } | undefined;
       if (source) {
         const frameData = buildHeatmapFrameData(
           baseCollection,
@@ -177,8 +185,7 @@ export const HeatmapOverlay = memo(function HeatmapOverlay({
     );
 
     const existingSource = map.getSource(HEATMAP_SOURCE_ID) as
-      | { setData: (data: unknown) => void }
-      | undefined;
+      { setData: (data: unknown) => void } | undefined;
 
     if (existingSource) {
       existingSource.setData(initialData);
@@ -201,7 +208,7 @@ export const HeatmapOverlay = memo(function HeatmapOverlay({
           source: HEATMAP_SOURCE_ID,
           filter: ['>', ['get', 'risk'], 0],
           layout: {
-            visibility: visible ? 'visible' : 'none',
+            visibility: visibleRef.current ? 'visible' : 'none',
             'circle-sort-key': ['get', 'risk'],
           },
           paint: {
@@ -215,25 +222,73 @@ export const HeatmapOverlay = memo(function HeatmapOverlay({
               [
                 '*',
                 24,
-                ['match', ['get', 'risk'], 1, 0.72, 2, 0.92, 3, 1.18, 4, 1.38, 1],
+                [
+                  'match',
+                  ['get', 'risk'],
+                  1,
+                  0.72,
+                  2,
+                  0.92,
+                  3,
+                  1.18,
+                  4,
+                  1.38,
+                  1,
+                ],
               ],
               5,
               [
                 '*',
                 40,
-                ['match', ['get', 'risk'], 1, 0.72, 2, 0.92, 3, 1.18, 4, 1.38, 1],
+                [
+                  'match',
+                  ['get', 'risk'],
+                  1,
+                  0.72,
+                  2,
+                  0.92,
+                  3,
+                  1.18,
+                  4,
+                  1.38,
+                  1,
+                ],
               ],
               8,
               [
                 '*',
                 68,
-                ['match', ['get', 'risk'], 1, 0.72, 2, 0.92, 3, 1.18, 4, 1.38, 1],
+                [
+                  'match',
+                  ['get', 'risk'],
+                  1,
+                  0.72,
+                  2,
+                  0.92,
+                  3,
+                  1.18,
+                  4,
+                  1.38,
+                  1,
+                ],
               ],
               11,
               [
                 '*',
                 108,
-                ['match', ['get', 'risk'], 1, 0.72, 2, 0.92, 3, 1.18, 4, 1.38, 1],
+                [
+                  'match',
+                  ['get', 'risk'],
+                  1,
+                  0.72,
+                  2,
+                  0.92,
+                  3,
+                  1.18,
+                  4,
+                  1.38,
+                  1,
+                ],
               ],
             ],
             // Moderate is soft & blurry; Severe and No Travel are sharper
@@ -265,12 +320,7 @@ export const HeatmapOverlay = memo(function HeatmapOverlay({
             ],
             // Distinct crisp ring on No Travel so it reads clearly on dark basemaps
             'circle-stroke-color': '#fecaca',
-            'circle-stroke-width': [
-              'case',
-              ['==', ['get', 'risk'], 4],
-              2.2,
-              0,
-            ],
+            'circle-stroke-width': ['case', ['==', ['get', 'risk'], 4], 2.2, 0],
             'circle-stroke-opacity': [
               'interpolate',
               ['linear'],
@@ -291,25 +341,73 @@ export const HeatmapOverlay = memo(function HeatmapOverlay({
               [
                 '*',
                 0.9,
-                ['match', ['get', 'risk'], 1, 0.4, 2, 0.62, 3, 0.86, 4, 0.95, 0],
+                [
+                  'match',
+                  ['get', 'risk'],
+                  1,
+                  0.4,
+                  2,
+                  0.62,
+                  3,
+                  0.86,
+                  4,
+                  0.95,
+                  0,
+                ],
               ],
               8,
               [
                 '*',
                 0.82,
-                ['match', ['get', 'risk'], 1, 0.4, 2, 0.62, 3, 0.86, 4, 0.95, 0],
+                [
+                  'match',
+                  ['get', 'risk'],
+                  1,
+                  0.4,
+                  2,
+                  0.62,
+                  3,
+                  0.86,
+                  4,
+                  0.95,
+                  0,
+                ],
               ],
               11,
               [
                 '*',
                 0.38,
-                ['match', ['get', 'risk'], 1, 0.4, 2, 0.62, 3, 0.86, 4, 0.95, 0],
+                [
+                  'match',
+                  ['get', 'risk'],
+                  1,
+                  0.4,
+                  2,
+                  0.62,
+                  3,
+                  0.86,
+                  4,
+                  0.95,
+                  0,
+                ],
               ],
               13,
               [
                 '*',
                 0.12,
-                ['match', ['get', 'risk'], 1, 0.4, 2, 0.62, 3, 0.86, 4, 0.95, 0],
+                [
+                  'match',
+                  ['get', 'risk'],
+                  1,
+                  0.4,
+                  2,
+                  0.62,
+                  3,
+                  0.86,
+                  4,
+                  0.95,
+                  0,
+                ],
               ],
             ],
           },
@@ -330,6 +428,7 @@ export const HeatmapOverlay = memo(function HeatmapOverlay({
 
   // Toggle visibility via layout property (never unmounts source/layer)
   useEffect(() => {
+    visibleRef.current = visible;
     if (!mapLoaded) return;
     const map = mapRef.current?.getMap();
     if (!map || !map.getLayer(HEATMAP_LAYER_ID)) return;
@@ -395,7 +494,8 @@ export const HeatmapOverlay = memo(function HeatmapOverlay({
       const sorted = [...setDataTimes].sort((a, b) => a - b);
       const avgSetData =
         setDataTimes.reduce((acc, v) => acc + v, 0) / setDataTimes.length;
-      const p95SetData = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))];
+      const p95SetData =
+        sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))];
       const totalSec = (now - startTs) / 1000;
       const fps = frameCount / totalSec;
       const dropped = frameDeltas.slice(1).filter((d) => d > 32).length;
@@ -505,11 +605,16 @@ export const HeatmapOverlay = memo(function HeatmapOverlay({
             <div className="mt-2.5 flex items-center gap-3">
               <button
                 type="button"
-                aria-label={isPlaying ? 'Pause forecast playback' : 'Play forecast playback'}
+                aria-label={
+                  isPlaying
+                    ? 'Pause forecast playback'
+                    : 'Play forecast playback'
+                }
                 onClick={() => {
                   const prefersReduced =
                     typeof window !== 'undefined' &&
-                    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+                    window.matchMedia('(prefers-reduced-motion: reduce)')
+                      .matches;
                   if (prefersReduced) return;
                   if (!isPlaying && currentHourRef.current >= maxHour) {
                     scheduleHourUpdate(0);

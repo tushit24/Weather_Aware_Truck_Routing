@@ -1,8 +1,8 @@
 """End-to-end trip weather-risk analysis orchestration for POST /api/analyze."""
 
-from datetime import datetime, timedelta, timezone
 import hashlib
 import math
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from django.core.cache import cache
@@ -36,7 +36,7 @@ def make_route_set_id(origin: str | Place, destination: str | Place) -> str:
     """Generate a deterministic short ID for an origin/destination route set."""
     o_str = f"{origin.lat:.4f},{origin.lng:.4f}" if isinstance(origin, Place) else origin.strip().lower()
     d_str = f"{destination.lat:.4f},{destination.lng:.4f}" if isinstance(destination, Place) else destination.strip().lower()
-    digest = hashlib.sha256(f"{o_str}->{d_str}".encode("utf-8")).hexdigest()[:16]
+    digest = hashlib.sha256(f"{o_str}->{d_str}".encode()).hexdigest()[:16]
     return digest
 
 
@@ -110,9 +110,9 @@ def _parse_departure(raw: Any, now_utc: datetime | None = None) -> datetime:
             "'departure' must include an explicit timezone offset or 'Z'.",
             code="invalid_departure",
         )
-    dt = dt.astimezone(timezone.utc)
+    dt = dt.astimezone(UTC)
 
-    now = now_utc or datetime.now(timezone.utc)
+    now = now_utc or datetime.now(UTC)
     if dt < now - timedelta(hours=PAST_GRACE_HOURS):
         raise InvalidInputError(
             "'departure' cannot be more than 1 hour in the past.",
@@ -141,7 +141,7 @@ def _parse_load_lb(raw: Any) -> float:
 
 
 def _format_iso_utc(dt: datetime) -> str:
-    return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return dt.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def analyze_trip(payload: dict[str, Any], now_utc: datetime | None = None) -> dict[str, Any]:

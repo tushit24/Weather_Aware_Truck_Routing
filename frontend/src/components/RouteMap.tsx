@@ -98,7 +98,7 @@ export const RouteMap = memo(function RouteMap({
   const [cursor, setCursor] = useState<string>('grab');
   const [activePopup, setActivePopup] = useState<ActivePopupState | null>(null);
 
-  const routes = analysis?.routes ?? [];
+  const routes = useMemo(() => analysis?.routes ?? [], [analysis?.routes]);
   const recommendedId = analysis?.recommended_route_id ?? null;
 
   // Stable route GeoJSON sources memoized ONLY on routes (never on selectedRouteId)
@@ -191,7 +191,8 @@ export const RouteMap = memo(function RouteMap({
     if (!bounds) return;
 
     lastFitKeyRef.current = analysisFitKey;
-    const isDesktop = typeof window !== 'undefined' && window.innerWidth >= 1024;
+    const isDesktop =
+      typeof window !== 'undefined' && window.innerWidth >= 1024;
     const prefersReducedMotion =
       typeof window !== 'undefined' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -213,10 +214,12 @@ export const RouteMap = memo(function RouteMap({
       return;
     }
 
-    const cpFeature = features.find((f) => f.layer?.id === 'checkpoints-circle');
+    const cpFeature = features.find(
+      (f) => f.layer?.id === 'checkpoints-circle',
+    );
     if (cpFeature && cpFeature.properties) {
       const p = cpFeature.properties;
-      let parsedReasons: string[] = [];
+      let parsedReasons: string[];
       try {
         parsedReasons = JSON.parse(String(p.reasonsJson || '[]')) as string[];
       } catch {
@@ -235,15 +238,21 @@ export const RouteMap = memo(function RouteMap({
         mile: Number(p.mile),
         eta: String(p.eta),
         wind_mph:
-          p.wind_mph === null || p.wind_mph === undefined || p.wind_mph === 'null'
+          p.wind_mph === null ||
+          p.wind_mph === undefined ||
+          p.wind_mph === 'null'
             ? null
             : Number(p.wind_mph),
         rain_in_hr:
-          p.rain_in_hr === null || p.rain_in_hr === undefined || p.rain_in_hr === 'null'
+          p.rain_in_hr === null ||
+          p.rain_in_hr === undefined ||
+          p.rain_in_hr === 'null'
             ? null
             : Number(p.rain_in_hr),
         snow_in_hr:
-          p.snow_in_hr === null || p.snow_in_hr === undefined || p.snow_in_hr === 'null'
+          p.snow_in_hr === null ||
+          p.snow_in_hr === undefined ||
+          p.snow_in_hr === 'null'
             ? null
             : Number(p.snow_in_hr),
         risk_level: riskLevel,
@@ -266,7 +275,8 @@ export const RouteMap = memo(function RouteMap({
     return (
       <div className="flex h-full w-full items-center justify-center bg-slate-950 p-6">
         <div className="max-w-md rounded-xl border border-rose-500/40 bg-rose-950/40 p-5 text-center text-sm text-rose-200">
-          Missing <code className="font-mono">VITE_MAPBOX_TOKEN</code> in environment variables.
+          Missing <code className="font-mono">VITE_MAPBOX_TOKEN</code> in
+          environment variables.
         </div>
       </div>
     );
@@ -290,7 +300,11 @@ export const RouteMap = memo(function RouteMap({
         <NavigationControl position="top-right" />
 
         {/* Invisible anchor layer ensuring heatmap always inserts below routes & checkpoints */}
-        <Source id="heatmap-anchor-src" type="geojson" data={EMPTY_ANCHOR_GEOJSON}>
+        <Source
+          id="heatmap-anchor-src"
+          type="geojson"
+          data={EMPTY_ANCHOR_GEOJSON}
+        >
           <Layer
             id="routes-bottom-anchor"
             type="circle"
@@ -331,7 +345,11 @@ export const RouteMap = memo(function RouteMap({
           );
         })}
 
-        <Source id="checkpoints-source" type="geojson" data={checkpointsGeoJson}>
+        <Source
+          id="checkpoints-source"
+          type="geojson"
+          data={checkpointsGeoJson}
+        >
           <Layer
             id="checkpoints-circle"
             type="circle"

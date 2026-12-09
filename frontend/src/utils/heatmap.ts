@@ -1,4 +1,8 @@
-import type { HeatmapCondition, HeatmapResponse, RiskLevel } from '../api/client';
+import type {
+  HeatmapCondition,
+  HeatmapResponse,
+  RiskLevel,
+} from '../api/client';
 
 export interface HeatmapPointGeometry {
   type: 'Point';

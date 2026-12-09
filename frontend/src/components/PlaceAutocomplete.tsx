@@ -46,7 +46,10 @@ export function PlaceAutocomplete({
           setIsOpen(true);
         }
       } catch (err) {
-        if ((err as Error).name !== 'AbortError' && !controller.signal.aborted) {
+        if (
+          (err as Error).name !== 'AbortError' &&
+          !controller.signal.aborted
+        ) {
           setSuggestions([]);
         }
       } finally {
@@ -111,9 +114,7 @@ export function PlaceAutocomplete({
         ) : null}
       </div>
 
-      {error ? (
-        <p className="mt-1 text-xs text-rose-400">{error}</p>
-      ) : null}
+      {error ? <p className="mt-1 text-xs text-rose-400">{error}</p> : null}
 
       {isOpen && suggestions.length > 0 && !selectedPlace ? (
         <ul

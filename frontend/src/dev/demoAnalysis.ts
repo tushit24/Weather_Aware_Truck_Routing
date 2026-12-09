@@ -1,4 +1,8 @@
-import type { AnalyzeResponse, HeatmapResponse, RiskLevel } from '../api/client';
+import type {
+  AnalyzeResponse,
+  HeatmapResponse,
+  RiskLevel,
+} from '../api/client';
 
 /**
  * Dev-only fixture with checkpoints across all 5 risk levels (0..4)
@@ -8,7 +12,9 @@ export const DEMO_ANALYSIS: AnalyzeResponse = {
   route_set_id: 'demo-route-set-1',
   effective_departure: '2026-12-10T12:00:00Z',
   weather_available: true,
-  warnings: ['Demo mode active (?demo=1): displaying synthetic multi-risk corridor data.'],
+  warnings: [
+    'Demo mode active (?demo=1): displaying synthetic multi-risk corridor data.',
+  ],
   recommended_route_id: 'route-2',
   recommendation_reason:
     'Recommended Route 2 (via I-88 W, I-80) because it minimizes No Travel exposure (0.0 vs 200.0 mi on Route 1 (via I-80, I-76 W)).',
@@ -66,7 +72,7 @@ export const DEMO_ANALYSIS: AnalyzeResponse = {
           mile: 400,
           weight_miles: 200,
           eta: '2026-12-10T18:00:00Z',
-          weather: { wind_mph: 38.0, rain_in_hr: 0.30, snow_in_hr: 0.0 },
+          weather: { wind_mph: 38.0, rain_in_hr: 0.3, snow_in_hr: 0.0 },
           risk_level: 2,
           risk_label: 'High',
           reasons: ['Wind 38.0 mph: High', 'Rain 0.30 in/hr: High'],
@@ -287,62 +293,45 @@ export const DEMO_HEATMAP: HeatmapResponse = (() => {
   const points: [number, number][] = [
     [41.88, -87.63],
     [41.78, -88.45],
-    [41.68, -89.30],
+    [41.68, -89.3],
     // 4 neighboring Moderate points (~12 mi spacing)
-    [41.62, -90.50],
-    [41.60, -90.70],
-    [41.58, -90.90],
-    [41.56, -91.10],
+    [41.62, -90.5],
+    [41.6, -90.7],
+    [41.58, -90.9],
+    [41.56, -91.1],
     // Calm stretch across central IA & eastern NE
-    [41.60, -93.61],
+    [41.6, -93.61],
     [41.26, -95.93],
     // Isolated No Travel point
-    [40.82, -98.00],
+    [40.82, -98.0],
     // Calm gap
-    [40.95, -99.40],
+    [40.95, -99.4],
     // Isolated Severe point
-    [41.14, -101.00],
+    [41.14, -101.0],
     // Calm western stretch into Denver
-    [40.40, -102.90],
+    [40.4, -102.9],
     [39.74, -104.99],
   ];
 
   const baseOverall: RiskLevel[] = [
-    0, 0, 0,
-    1, 1, 1, 1, // 4 neighboring Moderate
-    0, 0,
-    4,          // isolated No Travel
     0,
-    3,          // isolated Severe
-    0, 0,
-  ];
-  const baseWind: RiskLevel[] = [
-    0, 0, 0,
-    1, 1, 1, 1,
-    0, 0,
-    4,
     0,
-    3,
-    0, 0,
-  ];
-  const baseRain: RiskLevel[] = [
-    0, 0, 0,
-    1, 0, 1, 0,
-    0, 0,
-    2,
     0,
     1,
-    0, 0,
-  ];
-  const baseSnow: RiskLevel[] = [
-    0, 0, 0,
-    0, 0, 0, 0,
-    0, 0,
-    3,
+    1,
+    1,
+    1, // 4 neighboring Moderate
     0,
     0,
-    0, 0,
+    4, // isolated No Travel
+    0,
+    3, // isolated Severe
+    0,
+    0,
   ];
+  const baseWind: RiskLevel[] = [0, 0, 0, 1, 1, 1, 1, 0, 0, 4, 0, 3, 0, 0];
+  const baseRain: RiskLevel[] = [0, 0, 0, 1, 0, 1, 0, 0, 0, 2, 0, 1, 0, 0];
+  const baseSnow: RiskLevel[] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0];
 
   // Produce 49 frames with slight spatial drift over time so scrubbing shows movement
   const frames: (RiskLevel | null)[][] = [];
@@ -353,9 +342,7 @@ export const DEMO_HEATMAP: HeatmapResponse = (() => {
   for (let h = 0; h < 49; h++) {
     const shift = Math.floor(h / 12) % 2;
     frames.push(
-      baseOverall.map((lvl, idx) =>
-        shift === 1 && idx === 10 ? 2 : lvl,
-      ),
+      baseOverall.map((lvl, idx) => (shift === 1 && idx === 10 ? 2 : lvl)),
     );
     windFrames.push([...baseWind]);
     rainFrames.push([...baseRain]);

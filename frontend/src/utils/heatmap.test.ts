@@ -42,7 +42,12 @@ describe('heatmap helpers', () => {
     expect(plus6.relativeText).toBe('Hour 6 of 48');
     expect(plus6.ariaValueText).toBe(`Hour 6 of 48, ${plus6.dateTimeText}`);
 
-    const plus12 = formatHeatmapHourLabel('2026-12-10T12:00:00Z', 12, 48, 'UTC');
+    const plus12 = formatHeatmapHourLabel(
+      '2026-12-10T12:00:00Z',
+      12,
+      48,
+      'UTC',
+    );
     expect(plus12.dateTimeText).toContain('Dec 11');
     expect(plus12.relativeText).toBe('Hour 12 of 48');
   });

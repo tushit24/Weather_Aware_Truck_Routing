@@ -26,21 +26,22 @@ const MIN_LOAD_LB = 1;
 const MAX_LOAD_LB = 150000;
 
 export function TripForm({ isLoading, onSubmit }: TripFormProps) {
-  const { defaultDeparture, minDeparture, maxDeparture, tzLabel } = useMemo(() => {
-    const now = new Date();
-    const def = new Date(now.getTime() + 60 * 60 * 1000);
-    def.setMinutes(0, 0, 0);
-    if (def.getTime() < now.getTime()) {
-      def.setHours(def.getHours() + 1);
-    }
-    const max = new Date(now.getTime() + 15 * 24 * 60 * 60 * 1000);
-    return {
-      defaultDeparture: formatLocalDatetimeInput(def),
-      minDeparture: formatLocalDatetimeInput(now),
-      maxDeparture: formatLocalDatetimeInput(max),
-      tzLabel: getBrowserTimezoneLabel(now),
-    };
-  }, []);
+  const { defaultDeparture, minDeparture, maxDeparture, tzLabel } =
+    useMemo(() => {
+      const now = new Date();
+      const def = new Date(now.getTime() + 60 * 60 * 1000);
+      def.setMinutes(0, 0, 0);
+      if (def.getTime() < now.getTime()) {
+        def.setHours(def.getHours() + 1);
+      }
+      const max = new Date(now.getTime() + 15 * 24 * 60 * 60 * 1000);
+      return {
+        defaultDeparture: formatLocalDatetimeInput(def),
+        minDeparture: formatLocalDatetimeInput(now),
+        maxDeparture: formatLocalDatetimeInput(max),
+        tzLabel: getBrowserTimezoneLabel(now),
+      };
+    }, []);
 
   const [originText, setOriginText] = useState('');
   const [originPlace, setOriginPlace] = useState<Place | null>(null);
@@ -161,9 +162,7 @@ export function TripForm({ isLoading, onSubmit }: TripFormProps) {
           >
             Departure
           </label>
-          <span className="text-[11px] text-slate-400">
-            Times in {tzLabel}
-          </span>
+          <span className="text-[11px] text-slate-400">Times in {tzLabel}</span>
         </div>
         <input
           id="departure-input"
@@ -228,7 +227,9 @@ export function TripForm({ isLoading, onSubmit }: TripFormProps) {
             disabled={isLoading}
             onChange={(e) => {
               const val = e.target.value;
-              setInterval(val === 'auto' ? 'auto' : (Number(val) as 10 | 25 | 50));
+              setInterval(
+                val === 'auto' ? 'auto' : (Number(val) as 10 | 25 | 50),
+              );
             }}
             className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/30 disabled:opacity-60"
           >

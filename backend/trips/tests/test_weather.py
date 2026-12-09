@@ -1,11 +1,11 @@
 """Unit tests for trips.services.weather with mocked Open-Meteo HTTP calls."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from unittest.mock import Mock, patch
 
-from django.core.cache import cache
 import pytest
 import requests
+from django.core.cache import cache
 
 from trips.services.errors import InvalidInputError, UpstreamAPIError
 from trips.services.geocoding import Place
@@ -65,7 +65,7 @@ class TestWeatherClient:
 
     @patch("trips.services.weather._session.get")
     def test_wind_interpolated_while_precip_uses_covering_hour_timestamp(self, mock_get):
-        t0 = int(datetime(2026, 12, 10, 12, 0, 0, tzinfo=timezone.utc).timestamp())
+        t0 = int(datetime(2026, 12, 10, 12, 0, 0, tzinfo=UTC).timestamp())
         t1 = t0 + 3600
         mock_get.return_value = _mock_response(
             200,
@@ -81,8 +81,8 @@ class TestWeatherClient:
         )
 
         pt = Place(lat=41.8812, lng=-87.6298, name="Chicago")
-        eta_exact = datetime.fromtimestamp(t0, tz=timezone.utc)
-        eta_mid = datetime.fromtimestamp(t0 + 900, tz=timezone.utc)  # 25% through hour
+        eta_exact = datetime.fromtimestamp(t0, tz=UTC)
+        eta_mid = datetime.fromtimestamp(t0 + 900, tz=UTC)  # 25% through hour
 
         fetch_weather_batch([(pt, eta_exact), (pt, eta_mid)])
         w_exact = get_weather_at(pt, eta_exact)
@@ -113,7 +113,7 @@ class TestWeatherClient:
 
     @patch("trips.services.weather._session.get")
     def test_beyond_horizon_eta_clamps_to_last_forecast_hour(self, mock_get):
-        t0 = int(datetime(2026, 12, 10, 12, 0, 0, tzinfo=timezone.utc).timestamp())
+        t0 = int(datetime(2026, 12, 10, 12, 0, 0, tzinfo=UTC).timestamp())
         t1 = t0 + 3600
         mock_get.return_value = _mock_response(
             200,
@@ -129,7 +129,7 @@ class TestWeatherClient:
         )
 
         pt = Place(lat=40.0, lng=-90.0)
-        eta_beyond = datetime.fromtimestamp(t1, tz=timezone.utc) + timedelta(hours=6)
+        eta_beyond = datetime.fromtimestamp(t1, tz=UTC) + timedelta(hours=6)
 
         fetch_weather_batch([(pt, eta_beyond)])
         weather, beyond = get_weather_with_status(pt, eta_beyond)
@@ -141,8 +141,8 @@ class TestWeatherClient:
 
     @patch("trips.services.weather._session.get")
     def test_chunks_at_50_points_and_caches_by_rounded_coord_and_hour(self, mock_get):
-        t0 = int(datetime(2026, 12, 10, 12, 0, 0, tzinfo=timezone.utc).timestamp())
-        eta = datetime.fromtimestamp(t0, tz=timezone.utc)
+        t0 = int(datetime(2026, 12, 10, 12, 0, 0, tzinfo=UTC).timestamp())
+        eta = datetime.fromtimestamp(t0, tz=UTC)
         points = [
             (Place(lat=35.0 + i * 0.05, lng=-95.0 - i * 0.05), eta)
             for i in range(65)
@@ -177,7 +177,7 @@ class TestWeatherClient:
 
     @patch("trips.services.weather._session.get")
     def test_analyze_day0_does_not_prevent_heatmap_48h_fetch_on_same_coord(self, mock_get):
-        base_dt = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
+        base_dt = datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
         t0 = int(base_dt.timestamp())
         t_day2 = t0 + 48 * 3600
 
@@ -213,7 +213,7 @@ class TestWeatherClient:
         )
         fetch_weather_batch([(pt, base_dt + timedelta(hours=48))])
         assert mock_get.call_count == 2
-        weather_48, beyond = get_weather_with_status(pt, datetime.fromtimestamp(t_day2, tz=timezone.utc))
+        weather_48, beyond = get_weather_with_status(pt, datetime.fromtimestamp(t_day2, tz=UTC))
         assert beyond is False
         assert weather_48.wind_mph == pytest.approx(22.0)
 
@@ -221,7 +221,7 @@ class TestWeatherClient:
     def test_timeout_raises_upstream_error(self, mock_get):
         mock_get.side_effect = requests.Timeout("timed out")
         pt = Place(lat=40.0, lng=-90.0)
-        eta = datetime.fromtimestamp(1_796_822_400, tz=timezone.utc)
+        eta = datetime.fromtimestamp(1_796_822_400, tz=UTC)
         with pytest.raises(UpstreamAPIError) as exc_info:
             fetch_weather_batch([(pt, eta)])
         assert exc_info.value.status_code == 504

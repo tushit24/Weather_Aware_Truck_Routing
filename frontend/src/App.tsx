@@ -1,4 +1,11 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import { useMutation } from '@tanstack/react-query';
 import type { MapRef } from 'react-map-gl/mapbox';
 import {
@@ -41,12 +48,19 @@ export function App() {
   const lastHeatmapKeyRef = useRef<string | null>(null);
 
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [submittedDepartureIso, setSubmittedDepartureIso] = useState<string | null>(null);
-  const [analysisResult, setAnalysisResult] = useState<AnalyzeResponse | null>(null);
+  const [submittedDepartureIso, setSubmittedDepartureIso] = useState<
+    string | null
+  >(null);
+  const [analysisResult, setAnalysisResult] = useState<AnalyzeResponse | null>(
+    null,
+  );
   const [selectedRouteId, setSelectedRouteId] = useState<string | null>(null);
 
-  const [heatmapParams, setHeatmapParams] = useState<HeatmapParamsSnapshot | null>(null);
-  const [heatmapResult, setHeatmapResult] = useState<HeatmapResponse | null>(null);
+  const [heatmapParams, setHeatmapParams] =
+    useState<HeatmapParamsSnapshot | null>(null);
+  const [heatmapResult, setHeatmapResult] = useState<HeatmapResponse | null>(
+    null,
+  );
   const [heatmapLoading, setHeatmapLoading] = useState(false);
   const [heatmapError, setHeatmapError] = useState<string | null>(null);
 
@@ -61,11 +75,13 @@ export function App() {
     }
     const params = new URLSearchParams(window.location.search);
     if (params.get('demo') === '1') {
-      void import('./dev/demoAnalysis').then(({ DEMO_ANALYSIS, DEMO_HEATMAP }) => {
-        setAnalysisResult(DEMO_ANALYSIS);
-        setSelectedRouteId(DEMO_ANALYSIS.recommended_route_id);
-        setHeatmapResult(DEMO_HEATMAP);
-      });
+      void import('./dev/demoAnalysis').then(
+        ({ DEMO_ANALYSIS, DEMO_HEATMAP }) => {
+          setAnalysisResult(DEMO_ANALYSIS);
+          setSelectedRouteId(DEMO_ANALYSIS.recommended_route_id);
+          setHeatmapResult(DEMO_HEATMAP);
+        },
+      );
     }
   }, []);
 
@@ -121,7 +137,10 @@ export function App() {
 
       let originPlace: Place | null = values.originPlace;
       if (!originPlace) {
-        const matches = await fetchGeocode(values.originText, controller.signal);
+        const matches = await fetchGeocode(
+          values.originText,
+          controller.signal,
+        );
         if (matches.length === 0) {
           throw new ApiClientError(
             `No US location matched origin "${values.originText}".`,
@@ -134,7 +153,10 @@ export function App() {
 
       let destinationPlace: Place | null = values.destinationPlace;
       if (!destinationPlace) {
-        const matches = await fetchGeocode(values.destinationText, controller.signal);
+        const matches = await fetchGeocode(
+          values.destinationText,
+          controller.signal,
+        );
         if (matches.length === 0) {
           throw new ApiClientError(
             `No US location matched destination "${values.destinationText}".`,
@@ -280,13 +302,16 @@ export function App() {
           {analysisResult && !analysisResult.weather_available ? (
             <div className="rounded-lg border border-amber-500/40 bg-amber-950/50 px-3.5 py-2.5 text-xs text-amber-200">
               <strong className="font-semibold">Weather unavailable:</strong>{' '}
-              Showing routes without weather risk scoring. Fastest route is recommended by travel time.
+              Showing routes without weather risk scoring. Fastest route is
+              recommended by travel time.
             </div>
           ) : null}
 
           {departureAdjusted && analysisResult?.effective_departure ? (
             <div className="rounded-lg border border-sky-500/40 bg-sky-950/50 px-3.5 py-2.5 text-xs text-sky-200">
-              <strong className="font-semibold">Effective departure adjusted:</strong>{' '}
+              <strong className="font-semibold">
+                Effective departure adjusted:
+              </strong>{' '}
               Backend clamped past departure to{' '}
               {formatIsoForDisplay(analysisResult.effective_departure)}.
             </div>
@@ -336,7 +361,8 @@ export function App() {
                   </div>
                   <p className="mt-1 leading-relaxed text-rose-100/90">
                     Every route currently crosses No Travel weather conditions.
-                    Try shifting departure to a later hour once severe weather clears.
+                    Try shifting departure to a later hour once severe weather
+                    clears.
                   </p>
                 </div>
               ) : null}

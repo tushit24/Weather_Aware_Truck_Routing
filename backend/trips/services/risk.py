@@ -107,10 +107,14 @@ def assess_checkpoint(
 ) -> CheckpointAssessment:
     """Assess overall checkpoint risk across wind, rain, snow, and load weight.
 
-    Per-condition ``wind`` in the returned assessment is load-adjusted according
-    to the truck weight escalation rules; ``base_wind`` retains the unadjusted
-    wind classification. ``reasons`` lists all conditions above ``Low`` and any
-    load-rule escalations.
+    Rules:
+        - Base thresholds classify wind, rain, snow into Low..No Travel, and
+          the highest condition level wins (``max``).
+        - Load escalations apply to wind: 35–44.9 mph with load > 40,000 lb
+          escalates to Severe; 45–54.9 mph with load > 30,000 lb escalates
+          to No Travel; >= 55 mph is No Travel regardless of load.
+        - ``wind`` in the returned assessment is load-adjusted, while
+          ``base_wind`` preserves the unadjusted wind threshold level.
     """
     _validate_non_negative(load_lb, "load_lb")
 
