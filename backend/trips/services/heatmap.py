@@ -217,8 +217,9 @@ def generate_heatmap(
     snow_frames: list[list[int | None]] = []
     missing_cells = 0
     clamped_to_horizon = False
+    beyond_horizon_from_hour: int | None = None
 
-    for frame_time in frame_times:
+    for h_idx, frame_time in enumerate(frame_times):
         frame_levels: list[int | None] = []
         wind_levels: list[int | None] = []
         rain_levels: list[int | None] = []
@@ -228,6 +229,8 @@ def generate_heatmap(
             weather, beyond_horizon = get_cached_weather_at(pt, frame_time)
             if beyond_horizon:
                 clamped_to_horizon = True
+                if beyond_horizon_from_hour is None:
+                    beyond_horizon_from_hour = h_idx
 
             if weather is None:
                 missing_cells += 1
@@ -282,6 +285,7 @@ def generate_heatmap(
         },
         "warnings": base_warnings,
         "weather_available": weather_available,
+        "beyond_horizon_from_hour": beyond_horizon_from_hour,
     }
 
     gzipped_bytes = len(

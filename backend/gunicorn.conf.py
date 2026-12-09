@@ -2,12 +2,15 @@
 
 import os
 
-# Use a single worker process with multiple threads (--workers 1 --threads 4)
-# because route-set and Open-Meteo weather caches use Django's in-process
-# LocMemCache; multiple worker processes would not share cached route sets,
-# weather frames, or rate-limit protections.
+# Single worker process with 4 threads (--workers 1 --threads 4):
+# route sets, Open-Meteo weather tiles, and DRF throttle counters use
+# Django's in-process LocMemCache, so multiple worker processes would not share
+# cached state or enforce consistent per-IP limits; threads handle concurrent I/O
+# inside that single shared cache.
 workers = 1
 threads = 4
 worker_class = "gthread"
 bind = f"0.0.0.0:{os.environ.get('PORT', '8000')}"
+# 60 s gives enough headroom for parallel Mapbox via-waypoint fallback calls and
+# chunked Open-Meteo heatmap fetches on cold cache without prematurely killing slow trips.
 timeout = 60

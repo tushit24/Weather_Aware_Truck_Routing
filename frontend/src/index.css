@@ -1,1 +1,6 @@
 @import 'tailwindcss';
+
+/* Keep Mapbox checkpoint popups strictly above map overlays on mobile and desktop. */
+.mapboxgl-popup {
+  z-index: 40;
+}

@@ -320,3 +320,63 @@ class TestHeatmapEndpoint:
         data = resp.json()
         assert data["weather_available"] is False
         assert len(data["warnings"]) >= 1
+
+    @patch("trips.services.weather._session.get")
+    @patch("trips.services.heatmap.get_routes")
+    def test_departure_near_15_day_limit_flags_beyond_horizon_from_hour(
+        self,
+        mock_get_routes,
+        mock_weather_get,
+    ):
+        r1 = _build_long_route("route-1", "I-80", 0.0, length_deg=1.0)
+        mock_get_routes.return_value = RouteSearchResult(routes=[r1], warnings=[])
+
+        now_hour = datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
+        # Departure 14.5 days from now -> hours 0..23 inside 16-day forecast, hours 24..48 beyond
+        dep_dt = now_hour + timedelta(days=14, hours=12)
+        horizon_end_dt = now_hour + timedelta(days=15, hours=12)
+        start_ts = int(dep_dt.timestamp())
+        horizon_hours = int((horizon_end_dt - dep_dt).total_seconds() // 3600) + 1
+
+        def mock_horizon_response(url, params, timeout):
+            lats = [s.strip() for s in params["latitude"].split(",") if s.strip()]
+            lngs = [s.strip() for s in params["longitude"].split(",") if s.strip()]
+            times = [start_ts + h * 3600 for h in range(horizon_hours)]
+            payload = [
+                {
+                    "latitude": float(la),
+                    "longitude": float(lo),
+                    "hourly_units": {"snowfall": "inch"},
+                    "hourly": {
+                        "time": times,
+                        "wind_speed_10m": [12.0] * len(times),
+                        "rain": [0.0] * len(times),
+                        "showers": [0.0] * len(times),
+                        "snowfall": [0.0] * len(times),
+                    },
+                }
+                for la, lo in zip(lats, lngs)
+            ]
+            resp = Mock()
+            resp.status_code = 200
+            resp.json.return_value = payload
+            return resp
+
+        mock_weather_get.side_effect = mock_horizon_response
+
+        client = Client()
+        resp = client.post(
+            "/api/heatmap",
+            data={
+                "origin": {"lat": 40.0, "lng": -100.0},
+                "destination": {"lat": 40.0, "lng": -99.0},
+                "departure": dep_dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "load_lb": 40000,
+            },
+            content_type="application/json",
+        )
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["hours"] == 49
+        assert data["beyond_horizon_from_hour"] == horizon_hours
+        assert any("horizon" in w.lower() for w in data["warnings"])

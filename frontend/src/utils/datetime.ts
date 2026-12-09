@@ -60,6 +60,26 @@ export function localDatetimeToOffsetIso(localValue: string): string {
   return `${y}-${m}-${d}T${hh}:${mm}:00${offset}`;
 }
 
+export interface DepartureBounds {
+  defaultDeparture: string;
+  minDeparture: string;
+  maxDeparture: string;
+}
+
+export function getDepartureBounds(now = new Date()): DepartureBounds {
+  const def = new Date(now.getTime() + 60 * 60 * 1000);
+  def.setMinutes(0, 0, 0);
+  if (def.getTime() < now.getTime()) {
+    def.setHours(def.getHours() + 1);
+  }
+  const max = new Date(now.getTime() + 15 * 24 * 60 * 60 * 1000);
+  return {
+    defaultDeparture: formatLocalDatetimeInput(def),
+    minDeparture: formatLocalDatetimeInput(now),
+    maxDeparture: formatLocalDatetimeInput(max),
+  };
+}
+
 export function formatIsoForDisplay(isoString: string): string {
   const dt = new Date(isoString);
   if (Number.isNaN(dt.getTime())) {

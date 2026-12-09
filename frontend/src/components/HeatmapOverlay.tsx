@@ -9,6 +9,7 @@ import {
   buildBaseHeatmapCollection,
   buildHeatmapFrameData,
   formatHeatmapHourLabel,
+  getHeatmapHorizonState,
   selectConditionFrames,
 } from '../utils/heatmap';
 
@@ -59,6 +60,7 @@ export const HeatmapOverlay = memo(function HeatmapOverlay({
   const [visible, setVisible] = useState(true);
   const [condition, setCondition] = useState<HeatmapCondition>('overall');
   const [isPlaying, setIsPlaying] = useState(false);
+  const [mobileExpanded, setMobileExpanded] = useState(false);
   const [benchResult, setBenchResult] = useState<string | null>(null);
 
   // Refs for zero-re-render rAF scrubbing
@@ -69,11 +71,13 @@ export const HeatmapOverlay = memo(function HeatmapOverlay({
   const forecastLabelRef = useRef<HTMLSpanElement | null>(null);
   const relativeLabelRef = useRef<HTMLSpanElement | null>(null);
 
-  const maxHour = heatmap ? Math.max(0, heatmap.frames.length - 1) : 48;
-  const hasConditionFrames = Boolean(heatmap?.condition_frames);
-  const beyondHorizonFlagged = Boolean(
-    heatmap?.warnings.some((w) => w.toLowerCase().includes('forecast horizon')),
+  const horizonState = useMemo(
+    () => (heatmap ? getHeatmapHorizonState(heatmap, 0) : null),
+    [heatmap],
   );
+  const maxHour = horizonState?.sliderMaxHour ?? 48;
+  const hasConditionFrames = Boolean(heatmap?.condition_frames);
+  const horizonNotice = horizonState?.horizonNotice ?? null;
 
   const baseCollection = useMemo(
     () => (heatmap ? buildBaseHeatmapCollection(heatmap.points) : null),
@@ -91,10 +95,13 @@ export const HeatmapOverlay = memo(function HeatmapOverlay({
       const clamped = Math.max(0, Math.min(maxHour, hourIndex));
       currentHourRef.current = clamped;
 
+      const stepHorizon = getHeatmapHorizonState(heatmap, clamped);
       const labels = formatHeatmapHourLabel(
         heatmap.start_time,
         clamped,
         maxHour,
+        undefined,
+        stepHorizon.isCurrentBeyondHorizon,
       );
       if (sliderRef.current) {
         sliderRef.current.value = String(clamped);
@@ -514,11 +521,17 @@ export const HeatmapOverlay = memo(function HeatmapOverlay({
   }
 
   const initialLabels = heatmap
-    ? formatHeatmapHourLabel(heatmap.start_time, 0, maxHour)
+    ? formatHeatmapHourLabel(
+        heatmap.start_time,
+        0,
+        maxHour,
+        undefined,
+        horizonState?.isCurrentBeyondHorizon ?? false,
+      )
     : null;
 
   return (
-    <div className="pointer-events-none absolute inset-x-3 top-3 z-20 flex flex-col items-start gap-2 pr-11 sm:pr-0">
+    <div className="pointer-events-none absolute inset-x-2 bottom-2 z-10 flex flex-col items-start gap-2 sm:inset-x-3 sm:bottom-auto sm:top-3 sm:right-auto">
       {isLoading ? (
         <div className="pointer-events-auto inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-950/90 px-3 py-1.5 text-xs text-slate-200 shadow-lg backdrop-blur">
           <span className="h-2 w-2 motion-safe:animate-pulse rounded-full bg-sky-400" />
@@ -542,22 +555,35 @@ export const HeatmapOverlay = memo(function HeatmapOverlay({
       {heatmap ? (
         <div className="pointer-events-auto w-full max-w-2xl rounded-xl border border-slate-700/80 bg-slate-950/90 p-2.5 text-xs text-slate-200 shadow-xl backdrop-blur sm:p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <span
-                ref={relativeLabelRef}
-                className="font-semibold text-sky-300"
+            <div className="flex items-center justify-between gap-2 w-full sm:w-auto">
+              <div className="min-w-0">
+                <span
+                  ref={relativeLabelRef}
+                  className="font-semibold text-sky-300"
+                >
+                  {initialLabels?.relativeText}
+                </span>
+                <span
+                  ref={forecastLabelRef}
+                  className="ml-2 font-semibold text-white"
+                >
+                  Forecast for {initialLabels?.dateTimeText}
+                </span>
+              </div>
+
+              <button
+                type="button"
+                aria-expanded={mobileExpanded}
+                onClick={() => setMobileExpanded((prev) => !prev)}
+                className="shrink-0 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] font-medium text-sky-300 hover:bg-slate-800 sm:hidden"
               >
-                {initialLabels?.relativeText}
-              </span>
-              <span
-                ref={forecastLabelRef}
-                className="ml-2 font-semibold text-white"
-              >
-                Forecast for {initialLabels?.dateTimeText}
-              </span>
+                {mobileExpanded ? 'Collapse ▴' : 'Heatmap ▾'}
+              </button>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div
+              className={`${mobileExpanded ? 'flex' : 'hidden sm:flex'} flex-wrap items-center gap-2`}
+            >
               {hasConditionFrames ? (
                 <div
                   role="group"
@@ -602,7 +628,9 @@ export const HeatmapOverlay = memo(function HeatmapOverlay({
           </div>
 
           {heatmap.weather_available ? (
-            <div className="mt-2.5 flex items-center gap-3">
+            <div
+              className={`${mobileExpanded ? 'flex' : 'hidden sm:flex'} mt-2.5 items-center gap-3`}
+            >
               <button
                 type="button"
                 aria-label={
@@ -687,7 +715,9 @@ export const HeatmapOverlay = memo(function HeatmapOverlay({
           )}
 
           {/* Heatmap Legend + Horizon / Warnings */}
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800/80 pt-1.5 text-[10px] text-slate-300">
+          <div
+            className={`${mobileExpanded ? 'flex' : 'hidden sm:flex'} mt-2 flex-wrap items-center justify-between gap-2 border-t border-slate-800/80 pt-1.5 text-[10px] text-slate-300`}
+          >
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
               <span className="font-semibold uppercase tracking-wider text-slate-400">
                 Heatmap:
@@ -708,10 +738,8 @@ export const HeatmapOverlay = memo(function HeatmapOverlay({
               ))}
             </div>
 
-            {beyondHorizonFlagged ? (
-              <span className="text-amber-300">
-                Late hours clamped to 16-day forecast horizon
-              </span>
+            {horizonNotice ? (
+              <span className="text-amber-300">{horizonNotice}</span>
             ) : null}
           </div>
 

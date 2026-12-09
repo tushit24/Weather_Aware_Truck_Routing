@@ -98,6 +98,7 @@ export const RouteMap = memo(function RouteMap({
   const lastFitKeyRef = useRef<string | null>(null);
   const [cursor, setCursor] = useState<string>('grab');
   const [activePopup, setActivePopup] = useState<ActivePopupState | null>(null);
+  const [mobileLegendOpen, setMobileLegendOpen] = useState(false);
 
   const routes = useMemo(() => analysis?.routes ?? [], [analysis?.routes]);
   const recommendedId = analysis?.recommended_route_id ?? null;
@@ -200,7 +201,7 @@ export const RouteMap = memo(function RouteMap({
     mapRef.current?.fitBounds(bounds, {
       padding: isDesktop
         ? { top: 120, bottom: 112, left: 56, right: 56 }
-        : { top: 132, bottom: 92, left: 24, right: 24 },
+        : { top: 52, bottom: 68, left: 24, right: 24 },
       duration: prefersReducedMotion ? 0 : 650,
     });
   }, [mapLoaded, analysisFitKey, routes, mapRef]);
@@ -399,7 +400,7 @@ export const RouteMap = memo(function RouteMap({
               longitude={activePopup.lng}
               latitude={activePopup.lat}
               anchor={activePopup.anchor}
-              className="z-30"
+              className="z-40"
               closeOnClick={false}
               onClose={() => setActivePopup(null)}
               maxWidth="min(300px, calc(100vw - 2rem))"
@@ -481,57 +482,69 @@ export const RouteMap = memo(function RouteMap({
         </Map>
       </div>
 
-      {/* Legend */}
-      <div className="pointer-events-auto absolute bottom-3 left-3 z-10 max-w-[calc(100%-1.5rem)] rounded-lg border border-slate-700/80 bg-slate-950/90 px-2.5 py-1.5 text-[10px] text-slate-200 shadow-lg backdrop-blur sm:px-3 sm:py-2 sm:text-[11px]">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <span className="font-semibold uppercase tracking-wider text-slate-400 text-[10px]">
-            Checkpoints:
-          </span>
-          {([0, 1, 2, 3, 4] as RiskLevel[]).map((lvl) => {
-            const v = RISK_VISUALS[lvl];
-            return (
-              <span key={lvl} className="inline-flex items-center gap-1.5">
-                <span
-                  className="inline-block h-2.5 w-2.5 rounded-full border border-white/80"
-                  style={{ backgroundColor: v.hex }}
-                />
-                <span>{v.label}</span>
-              </span>
-            );
-          })}
-        </div>
+      {/* Legend: compact toggle chip at top-left on mobile, full panel at bottom-left on >= sm */}
+      <div className="pointer-events-auto absolute top-2 left-2 z-10 max-w-[calc(100%-3.75rem)] rounded-lg border border-slate-700/80 bg-slate-950/90 px-2.5 py-1 text-[10px] text-slate-200 shadow-lg backdrop-blur sm:top-auto sm:bottom-3 sm:left-3 sm:max-w-[calc(100%-1.5rem)] sm:px-3 sm:py-2 sm:text-[11px]">
+        <button
+          type="button"
+          aria-expanded={mobileLegendOpen}
+          onClick={() => setMobileLegendOpen((prev) => !prev)}
+          className="flex items-center gap-1.5 font-semibold text-slate-200 sm:hidden"
+        >
+          <span>Legend</span>
+          <span aria-hidden="true">{mobileLegendOpen ? '▴' : '▾'}</span>
+        </button>
 
-        {routes.length > 0 ? (
-          <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-slate-800 pt-1.5">
+        <div className={mobileLegendOpen ? 'mt-1.5 block' : 'hidden sm:block'}>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <span className="font-semibold uppercase tracking-wider text-slate-400 text-[10px]">
-              Routes:
+              Checkpoints:
             </span>
-            {routes.map((r, idx) => (
-              <button
-                key={r.id}
-                type="button"
-                onClick={() => onSelectRoute(r.id)}
-                className={`inline-flex items-center gap-1.5 rounded px-1 py-0.5 transition ${
-                  r.id === selectedRouteId
-                    ? 'bg-slate-800 font-semibold text-white'
-                    : 'text-slate-300 hover:text-white'
-                }`}
-              >
-                <span
-                  className="inline-block w-4 rounded"
-                  style={{
-                    backgroundColor: getRouteColor(idx),
-                    height: r.id === recommendedId ? '4px' : '2.5px',
-                  }}
-                />
-                <span>
-                  {formatRouteDisplayName(r.id, idx)}
-                  {r.id === recommendedId ? ' (Recommended)' : ''}
+            {([0, 1, 2, 3, 4] as RiskLevel[]).map((lvl) => {
+              const v = RISK_VISUALS[lvl];
+              return (
+                <span key={lvl} className="inline-flex items-center gap-1.5">
+                  <span
+                    className="inline-block h-2.5 w-2.5 rounded-full border border-white/80"
+                    style={{ backgroundColor: v.hex }}
+                  />
+                  <span>{v.label}</span>
                 </span>
-              </button>
-            ))}
+              );
+            })}
           </div>
-        ) : null}
+
+          {routes.length > 0 ? (
+            <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-slate-800 pt-1.5">
+              <span className="font-semibold uppercase tracking-wider text-slate-400 text-[10px]">
+                Routes:
+              </span>
+              {routes.map((r, idx) => (
+                <button
+                  key={r.id}
+                  type="button"
+                  onClick={() => onSelectRoute(r.id)}
+                  className={`inline-flex items-center gap-1.5 rounded px-1 py-0.5 transition ${
+                    r.id === selectedRouteId
+                      ? 'bg-slate-800 font-semibold text-white'
+                      : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  <span
+                    className="inline-block w-4 rounded"
+                    style={{
+                      backgroundColor: getRouteColor(idx),
+                      height: r.id === recommendedId ? '4px' : '2.5px',
+                    }}
+                  />
+                  <span>
+                    {formatRouteDisplayName(r.id, idx)}
+                    {r.id === recommendedId ? ' (Recommended)' : ''}
+                  </span>
+                </button>
+              ))}
+            </div>
+          ) : null}
+        </div>
       </div>
     </div>
   );

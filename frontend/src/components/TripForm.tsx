@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react';
 import type { Place, SamplingInterval } from '../api/client';
 import {
-  formatLocalDatetimeInput,
   getBrowserTimezoneLabel,
+  getDepartureBounds,
   localDatetimeToOffsetIso,
 } from '../utils/datetime';
 import { PlaceAutocomplete } from './PlaceAutocomplete';
@@ -29,16 +29,8 @@ export function TripForm({ isLoading, onSubmit }: TripFormProps) {
   const { defaultDeparture, minDeparture, maxDeparture, tzLabel } =
     useMemo(() => {
       const now = new Date();
-      const def = new Date(now.getTime() + 60 * 60 * 1000);
-      def.setMinutes(0, 0, 0);
-      if (def.getTime() < now.getTime()) {
-        def.setHours(def.getHours() + 1);
-      }
-      const max = new Date(now.getTime() + 15 * 24 * 60 * 60 * 1000);
       return {
-        defaultDeparture: formatLocalDatetimeInput(def),
-        minDeparture: formatLocalDatetimeInput(now),
-        maxDeparture: formatLocalDatetimeInput(max),
+        ...getDepartureBounds(now),
         tzLabel: getBrowserTimezoneLabel(now),
       };
     }, []);

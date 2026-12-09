@@ -84,3 +84,34 @@ def test_geocode_throttle_uses_rightmost_client_ip_with_num_proxies():
         assert r2.status_code == 429
         assert r2.json()["error"]["code"] == "rate_limit_exceeded"
         assert r3.status_code == 200
+
+
+def test_num_proxies_1_ignores_extra_left_x_forwarded_for_entry():
+    from rest_framework.test import APIRequestFactory
+
+    from trips.throttles import GeocodeRateThrottle
+
+    rates = {"geocode": "1/min", "analyze": "20/min", "heatmap": "20/min"}
+    factory = APIRequestFactory()
+    with _reload_drf_settings(rates, num_proxies=1):
+        reload_api_settings(setting="REST_FRAMEWORK", value=None)
+        throttle = GeocodeRateThrottle()
+
+        req_single = factory.get("/api/geocode?q=Denver", HTTP_X_FORWARDED_FOR="203.0.113.42")
+        req_spoofed_chain = factory.get(
+            "/api/geocode?q=Denver",
+            HTTP_X_FORWARDED_FOR="198.51.100.7, 10.0.0.5, 203.0.113.42",
+        )
+        assert throttle.get_ident(req_single) == "203.0.113.42"
+        assert throttle.get_ident(req_spoofed_chain) == "203.0.113.42"
+
+        client = APIClient()
+        place = Place(lat=39.74, lng=-104.99, name="Denver, CO")
+        with patch("trips.views.suggest_places", return_value=[place]):
+            first = client.get("/api/geocode?q=Denver", HTTP_X_FORWARDED_FOR="203.0.113.42")
+            second_with_extra_xff = client.get(
+                "/api/geocode?q=Denver",
+                HTTP_X_FORWARDED_FOR="198.51.100.7, 10.0.0.5, 203.0.113.42",
+            )
+        assert first.status_code == 200
+        assert second_with_extra_xff.status_code == 429

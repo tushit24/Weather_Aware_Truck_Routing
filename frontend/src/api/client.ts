@@ -107,6 +107,7 @@ export interface HeatmapResponse {
   condition_frames?: HeatmapConditionFrames;
   warnings: string[];
   weather_available: boolean;
+  beyond_horizon_from_hour?: number | null;
 }
 
 export interface ApiErrorPayload {
