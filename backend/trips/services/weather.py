@@ -17,13 +17,19 @@ from .http import create_retry_session
 logger = logging.getLogger(__name__)
 
 OPEN_METEO_URL = "https://api.open-meteo.com/v1/forecast"
-WEATHER_TIMEOUT_SECONDS = 15.0
+WEATHER_TIMEOUT_SECONDS = (5.0, 10.0)
 WEATHER_CACHE_TTL_SECONDS = 1800  # 30 minutes
 OPEN_METEO_BATCH_SIZE = 50
 OPEN_METEO_FORECAST_DAYS = 16
 CM_PER_INCH = 2.54
 
-_session = create_retry_session()
+# Do not retry HTTP 429 for Open-Meteo: on shared cloud IPs it indicates quota
+# exhaustion and should degrade gracefully to weather_available=False immediately.
+_session = create_retry_session(
+    total_retries=1,
+    status_forcelist=(500, 502, 503, 504),
+    respect_retry_after_header=False,
+)
 
 
 @dataclass(frozen=True)

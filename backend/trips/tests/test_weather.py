@@ -225,3 +225,10 @@ class TestWeatherClient:
         with pytest.raises(UpstreamAPIError) as exc_info:
             fetch_weather_batch([(pt, eta)])
         assert exc_info.value.status_code == 504
+
+    def test_weather_session_fails_fast_on_429_without_retry_after_sleep(self):
+        from trips.services.weather import _session
+
+        adapter = _session.get_adapter("https://api.open-meteo.com")
+        assert adapter.max_retries.respect_retry_after_header is False
+        assert 429 not in adapter.max_retries.status_forcelist
