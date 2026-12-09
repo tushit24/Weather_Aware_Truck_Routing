@@ -1,0 +1,163 @@
+const RAW_BASE_URL =
+  import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
+
+export const API_BASE_URL = RAW_BASE_URL.replace(/\/+$/, '');
+
+export interface Place {
+  name: string;
+  lat: number;
+  lng: number;
+}
+
+export interface GeocodeResponse {
+  results: Place[];
+}
+
+export type SamplingInterval = 'auto' | 10 | 25 | 50;
+
+export type RiskLevel = 0 | 1 | 2 | 3 | 4;
+
+export interface CheckpointWeather {
+  wind_mph: number;
+  rain_in_hr: number;
+  snow_in_hr: number;
+}
+
+export interface AnalyzeCheckpoint {
+  lat: number;
+  lng: number;
+  mile: number;
+  eta: string;
+  weather: CheckpointWeather | null;
+  risk_level: RiskLevel | null;
+  risk_label: string | null;
+  wind_level?: RiskLevel;
+  base_wind_level?: RiskLevel;
+  rain_level?: RiskLevel;
+  snow_level?: RiskLevel;
+  reasons: string[];
+}
+
+export interface RouteSummaryStats {
+  no_travel_miles: number;
+  severe_miles: number;
+  high_miles: number;
+  moderate_miles: number;
+  low_miles: number;
+  avg_risk: number;
+  max_risk_level: RiskLevel;
+  max_risk_label: string;
+}
+
+export interface AnalyzeRoute {
+  id: string;
+  summary: string;
+  label: string;
+  geometry: [number, number][];
+  distance_miles: number;
+  duration_seconds: number;
+  summary_stats: RouteSummaryStats | null;
+  checkpoints: AnalyzeCheckpoint[];
+}
+
+export interface AnalyzeRequest {
+  origin: Place | string;
+  destination: Place | string;
+  departure: string;
+  load_lb: number;
+  interval: SamplingInterval;
+}
+
+export interface AnalyzeResponse {
+  route_set_id: string | null;
+  effective_departure: string | null;
+  weather_available: boolean;
+  warnings: string[];
+  recommended_route_id: string;
+  recommendation_reason: string;
+  routes: AnalyzeRoute[];
+}
+
+export interface ApiErrorPayload {
+  error?: {
+    code?: string;
+    message?: string;
+  };
+}
+
+export class ApiClientError extends Error {
+  readonly code: string;
+  readonly status: number;
+
+  constructor(message: string, code = 'api_error', status = 500) {
+    super(message);
+    this.name = 'ApiClientError';
+    this.code = code;
+    this.status = status;
+  }
+}
+
+async function parseErrorResponse(response: Response): Promise<ApiClientError> {
+  try {
+    const data = (await response.json()) as ApiErrorPayload;
+    const message =
+      data?.error?.message || `Request failed with status ${response.status}.`;
+    const code = data?.error?.code || 'http_error';
+    return new ApiClientError(message, code, response.status);
+  } catch {
+    return new ApiClientError(
+      `Request failed with status ${response.status}.`,
+      'http_error',
+      response.status,
+    );
+  }
+}
+
+export async function warmUpHealth(signal?: AbortSignal): Promise<void> {
+  try {
+    await fetch(`${API_BASE_URL}/api/health`, {
+      method: 'GET',
+      signal,
+    });
+  } catch {
+    // Ignore warm-up errors on initial page load
+  }
+}
+
+export async function fetchGeocode(
+  query: string,
+  signal?: AbortSignal,
+): Promise<Place[]> {
+  const url = `${API_BASE_URL}/api/geocode?q=${encodeURIComponent(query.trim())}`;
+  const response = await fetch(url, {
+    method: 'GET',
+    signal,
+  });
+
+  if (!response.ok) {
+    throw await parseErrorResponse(response);
+  }
+
+  const data = (await response.json()) as GeocodeResponse;
+  return data.results ?? [];
+}
+
+export async function analyzeTrip(
+  payload: AnalyzeRequest,
+  signal?: AbortSignal,
+): Promise<AnalyzeResponse> {
+  const response = await fetch(`${API_BASE_URL}/api/analyze`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(payload),
+    signal,
+  });
+
+  if (!response.ok) {
+    throw await parseErrorResponse(response);
+  }
+
+  return (await response.json()) as AnalyzeResponse;
+}

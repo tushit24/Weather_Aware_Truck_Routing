@@ -80,6 +80,8 @@ class TestAnalyzeEndpoint:
         data = response.json()
 
         assert data["weather_available"] is True
+        assert "effective_departure" in data
+        assert "route_set_id" in data
         assert data["warnings"] == ["Sample routing warning"]
         assert data["recommended_route_id"] == "route-2"
         assert "No Travel" in data["recommendation_reason"]

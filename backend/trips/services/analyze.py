@@ -181,6 +181,7 @@ def analyze_trip(payload: dict[str, Any], now_utc: datetime | None = None) -> di
     except UpstreamAPIError:
         return _build_weather_unavailable_response(
             route_set_id=route_set_id,
+            effective_departure=_format_iso_utc(departure_utc),
             routes=routes,
             labels=labels,
             geometries=simplified_geometries,
@@ -276,6 +277,7 @@ def analyze_trip(payload: dict[str, Any], now_utc: datetime | None = None) -> di
     except UpstreamAPIError:
         return _build_weather_unavailable_response(
             route_set_id=route_set_id,
+            effective_departure=_format_iso_utc(departure_utc),
             routes=routes,
             labels=labels,
             geometries=simplified_geometries,
@@ -294,6 +296,7 @@ def analyze_trip(payload: dict[str, Any], now_utc: datetime | None = None) -> di
     recommended_id, reason = recommend_best_route(analyses)
     return {
         "route_set_id": route_set_id,
+        "effective_departure": _format_iso_utc(departure_utc),
         "weather_available": True,
         "warnings": warnings,
         "recommended_route_id": recommended_id,
@@ -305,6 +308,7 @@ def analyze_trip(payload: dict[str, Any], now_utc: datetime | None = None) -> di
 def _build_weather_unavailable_response(
     *,
     route_set_id: str | None = None,
+    effective_departure: str | None = None,
     routes: list[Any],
     labels: list[str],
     geometries: list[list[list[float]]],
@@ -341,6 +345,7 @@ def _build_weather_unavailable_response(
         )
     return {
         "route_set_id": route_set_id,
+        "effective_departure": effective_departure,
         "weather_available": False,
         "warnings": warnings,
         "recommended_route_id": routes[0].id,
