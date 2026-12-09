@@ -518,7 +518,7 @@ export const HeatmapOverlay = memo(function HeatmapOverlay({
     : null;
 
   return (
-    <div className="pointer-events-none absolute inset-x-3 top-3 z-20 flex flex-col items-start gap-2">
+    <div className="pointer-events-none absolute inset-x-3 top-3 z-20 flex flex-col items-start gap-2 pr-11 sm:pr-0">
       {isLoading ? (
         <div className="pointer-events-auto inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-950/90 px-3 py-1.5 text-xs text-slate-200 shadow-lg backdrop-blur">
           <span className="h-2 w-2 motion-safe:animate-pulse rounded-full bg-sky-400" />

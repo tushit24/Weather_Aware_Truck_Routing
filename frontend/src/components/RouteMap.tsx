@@ -35,6 +35,7 @@ interface RouteMapProps {
 interface ActivePopupState {
   lat: number;
   lng: number;
+  anchor: 'top' | 'bottom';
   mile: number;
   eta: string;
   wind_mph: number | null;
@@ -232,9 +233,14 @@ export const RouteMap = memo(function RouteMap({
           ? null
           : (Number(rawRisk) as RiskLevel);
 
+      const canvasHeight = mapRef.current?.getCanvas().clientHeight ?? 600;
+      const popupAnchor: 'top' | 'bottom' =
+        e.point.y < canvasHeight * 0.55 ? 'top' : 'bottom';
+
       setActivePopup({
         lat: Number(p.lat),
         lng: Number(p.lng),
+        anchor: popupAnchor,
         mile: Number(p.mile),
         eta: String(p.eta),
         wind_mph:
@@ -392,7 +398,8 @@ export const RouteMap = memo(function RouteMap({
             <Popup
               longitude={activePopup.lng}
               latitude={activePopup.lat}
-              anchor="bottom"
+              anchor={activePopup.anchor}
+              className="z-30"
               closeOnClick={false}
               onClose={() => setActivePopup(null)}
               maxWidth="min(300px, calc(100vw - 2rem))"
