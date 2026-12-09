@@ -3,7 +3,6 @@
 import logging
 import math
 from collections.abc import Sequence
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, timedelta
 
@@ -289,21 +288,17 @@ def fetch_weather_batch(
             warnings.append(exc.message)
         return warnings
 
-    with ThreadPoolExecutor(max_workers=min(8, len(chunks))) as executor:
-        futures = [
-            executor.submit(
-                _fetch_open_meteo_chunk, chunk, needed_hours_by_coord, date_window
-            )
-            for chunk in chunks
-        ]
-        for future in futures:
-            try:
-                future.result()
-            except UpstreamAPIError as exc:
-                if not resilient:
-                    raise
-                if exc.message not in warnings:
-                    warnings.append(exc.message)
+    # Open-Meteo's free API enforces strict per-IP concurrency limits (~1 in-flight
+    # request at a time before returning 429). Execute chunks sequentially to avoid
+    # triggering concurrent-request 429s from shared cloud NAT IPs.
+    for chunk in chunks:
+        try:
+            _fetch_open_meteo_chunk(chunk, needed_hours_by_coord, date_window)
+        except UpstreamAPIError as exc:
+            if not resilient:
+                raise
+            if exc.message not in warnings:
+                warnings.append(exc.message)
     return warnings
 
 

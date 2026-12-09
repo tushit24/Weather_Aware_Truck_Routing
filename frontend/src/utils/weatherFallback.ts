@@ -12,7 +12,17 @@ const OPEN_METEO_URL = 'https://api.open-meteo.com/v1/forecast';
 const OPEN_METEO_BATCH_SIZE = 50;
 const OPEN_METEO_FORECAST_DAYS = 16;
 const CM_PER_INCH = 2.54;
-const REQUEST_TIMEOUT_MS = 20_000;
+const REQUEST_TIMEOUT_MS = 25_000;
+const CHUNK_SPACING_MS = 200;
+const RETRY_DELAYS_MS = [1200, 2400] as const;
+
+// Global queue ensuring strictly 1 concurrent Open-Meteo call from the browser
+let openMeteoQueue: Promise<void> = Promise.resolve();
+const clientWeatherCache = new Map<
+  string,
+  { expiresAt: number; series: WeatherSeries }
+>();
+const CLIENT_CACHE_TTL_MS = 15 * 60_000;
 
 const RISK_LABELS: Record<RiskLevel, string> = {
   0: 'Low',
@@ -206,6 +216,37 @@ interface RawOpenMeteoEntry {
   };
 }
 
+function delayWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
+  if (ms <= 0) return Promise.resolve();
+  if (signal?.aborted) {
+    return Promise.reject(new DOMException('Aborted', 'AbortError'));
+  }
+  return new Promise((resolve, reject) => {
+    const id = globalThis.setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      globalThis.clearTimeout(id);
+      reject(new DOMException('Aborted', 'AbortError'));
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+function enqueueOpenMeteo<T>(task: () => Promise<T>): Promise<T> {
+  const run = openMeteoQueue.then(task, task);
+  openMeteoQueue = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  return run;
+}
+
+export function clearClientWeatherCacheForTests(): void {
+  clientWeatherCache.clear();
+}
+
 async function fetchOpenMeteoChunk(
   coords: { key: string; lat: number; lng: number }[],
   startDate: string,
@@ -224,57 +265,84 @@ async function fetchOpenMeteoChunk(
     end_date: endDate,
   });
 
-  const controller = new AbortController();
-  const onCallerAbort = () => controller.abort();
-  signal?.addEventListener('abort', onCallerAbort, { once: true });
-  const timerId = globalThis.setTimeout(
-    () => controller.abort(),
-    REQUEST_TIMEOUT_MS,
-  );
-
-  try {
-    const resp = await fetch(`${OPEN_METEO_URL}?${params.toString()}`, {
-      method: 'GET',
-      signal: controller.signal,
-    });
-    if (!resp.ok) {
-      throw new Error(`Open-Meteo returned HTTP ${resp.status}.`);
+  for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt += 1) {
+    if (signal?.aborted) {
+      throw new DOMException('Aborted', 'AbortError');
     }
 
-    const raw = (await resp.json()) as RawOpenMeteoEntry | RawOpenMeteoEntry[];
-    const entries = Array.isArray(raw) ? raw : [raw];
-    const result = new Map<string, WeatherSeries>();
+    const controller = new AbortController();
+    const onCallerAbort = () => controller.abort();
+    signal?.addEventListener('abort', onCallerAbort, { once: true });
+    const timerId = globalThis.setTimeout(
+      () => controller.abort(),
+      REQUEST_TIMEOUT_MS,
+    );
 
-    coords.forEach((coord, idx) => {
-      const entry = entries[idx];
-      const hourly = entry?.hourly;
-      if (!hourly?.time) return;
-      const snowDivisor =
-        entry?.hourly_units?.snowfall === 'cm' ? CM_PER_INCH : 1.0;
+    try {
+      const resp = await fetch(`${OPEN_METEO_URL}?${params.toString()}`, {
+        method: 'GET',
+        signal: controller.signal,
+      });
 
-      const times = hourly.time;
-      const winds = hourly.wind_speed_10m ?? [];
-      const rains = hourly.rain ?? [];
-      const showers = hourly.showers ?? [];
-      const snows = hourly.snowfall ?? [];
+      if (resp.status === 429 || resp.status >= 500) {
+        if (attempt < RETRY_DELAYS_MS.length) {
+          await delayWithAbort(RETRY_DELAYS_MS[attempt], signal);
+          continue;
+        }
+        throw new Error(`Open-Meteo returned HTTP ${resp.status}.`);
+      }
 
-      const values: CheckpointWeather[] = times.map((_, i) => ({
-        wind_mph: Math.max(0, Number(winds[i] ?? 0)),
-        rain_in_hr: Math.max(
-          0,
-          Number(rains[i] ?? 0) + Number(showers[i] ?? 0),
-        ),
-        snow_in_hr: Math.max(0, Number(snows[i] ?? 0) / snowDivisor),
-      }));
+      if (!resp.ok) {
+        throw new Error(`Open-Meteo returned HTTP ${resp.status}.`);
+      }
 
-      result.set(coord.key, { times, values });
-    });
+      const raw = (await resp.json()) as
+        RawOpenMeteoEntry | RawOpenMeteoEntry[];
+      const entries = Array.isArray(raw) ? raw : [raw];
+      const result = new Map<string, WeatherSeries>();
 
-    return result;
-  } finally {
-    globalThis.clearTimeout(timerId);
-    signal?.removeEventListener('abort', onCallerAbort);
+      coords.forEach((coord, idx) => {
+        const entry = entries[idx];
+        const hourly = entry?.hourly;
+        if (!hourly?.time) return;
+        const snowDivisor =
+          entry?.hourly_units?.snowfall === 'cm' ? CM_PER_INCH : 1.0;
+
+        const times = hourly.time;
+        const winds = hourly.wind_speed_10m ?? [];
+        const rains = hourly.rain ?? [];
+        const showers = hourly.showers ?? [];
+        const snows = hourly.snowfall ?? [];
+
+        const values: CheckpointWeather[] = times.map((_, i) => ({
+          wind_mph: Math.max(0, Number(winds[i] ?? 0)),
+          rain_in_hr: Math.max(
+            0,
+            Number(rains[i] ?? 0) + Number(showers[i] ?? 0),
+          ),
+          snow_in_hr: Math.max(0, Number(snows[i] ?? 0) / snowDivisor),
+        }));
+
+        result.set(coord.key, { times, values });
+      });
+
+      return result;
+    } catch (err) {
+      if (signal?.aborted) {
+        throw err;
+      }
+      if (attempt < RETRY_DELAYS_MS.length) {
+        await delayWithAbort(RETRY_DELAYS_MS[attempt], signal);
+        continue;
+      }
+      throw err;
+    } finally {
+      globalThis.clearTimeout(timerId);
+      signal?.removeEventListener('abort', onCallerAbort);
+    }
   }
+
+  return new Map();
 }
 
 async function fetchOpenMeteoSeriesMap(
@@ -301,25 +369,60 @@ async function fetchOpenMeteoSeriesMap(
   }
 
   const { startDate, endDate } = computeDateWindow(timestampsSec);
-  const chunks: { key: string; lat: number; lng: number }[][] = [];
-  for (let i = 0; i < allCoords.length; i += OPEN_METEO_BATCH_SIZE) {
-    chunks.push(allCoords.slice(i, i + OPEN_METEO_BATCH_SIZE));
+  const now = Date.now();
+  const combined = new Map<string, WeatherSeries>();
+  const missingCoords: { key: string; lat: number; lng: number }[] = [];
+
+  for (const coord of allCoords) {
+    const cacheId = `${coord.key}|${startDate}|${endDate}`;
+    const hit = clientWeatherCache.get(cacheId);
+    if (hit && hit.expiresAt > now) {
+      combined.set(coord.key, hit.series);
+    } else {
+      missingCoords.push(coord);
+    }
   }
 
-  const combined = new Map<string, WeatherSeries>();
-  // Run chunks with gentle concurrency (2 at a time) so we stay well below burst limits
-  for (let i = 0; i < chunks.length; i += 2) {
+  if (missingCoords.length === 0) {
+    return combined;
+  }
+
+  const chunks: { key: string; lat: number; lng: number }[][] = [];
+  for (let i = 0; i < missingCoords.length; i += OPEN_METEO_BATCH_SIZE) {
+    chunks.push(missingCoords.slice(i, i + OPEN_METEO_BATCH_SIZE));
+  }
+
+  for (let i = 0; i < chunks.length; i += 1) {
     if (signal?.aborted) {
       throw new DOMException('Aborted', 'AbortError');
     }
-    const batch = chunks.slice(i, i + 2);
-    const settled = await Promise.all(
-      batch.map((chunk) =>
-        fetchOpenMeteoChunk(chunk, startDate, endDate, signal),
-      ),
-    );
-    for (const part of settled) {
-      part.forEach((v, k) => combined.set(k, v));
+    const chunk = chunks[i];
+    try {
+      const part = await enqueueOpenMeteo(async () => {
+        const res = await fetchOpenMeteoChunk(
+          chunk,
+          startDate,
+          endDate,
+          signal,
+        );
+        if (i + 1 < chunks.length) {
+          await delayWithAbort(CHUNK_SPACING_MS, signal);
+        }
+        return res;
+      });
+      const expiresAt = Date.now() + CLIENT_CACHE_TTL_MS;
+      part.forEach((v, k) => {
+        combined.set(k, v);
+        clientWeatherCache.set(`${k}|${startDate}|${endDate}`, {
+          expiresAt,
+          series: v,
+        });
+      });
+    } catch (err) {
+      if (signal?.aborted) {
+        throw err;
+      }
+      // Continue remaining chunks so partial weather still hydrates cleanly
     }
   }
 

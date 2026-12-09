@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AnalyzeResponse, HeatmapResponse } from '../api/client';
 import {
   assessCheckpointClient,
+  clearClientWeatherCacheForTests,
   hydrateAnalysisFromOpenMeteo,
   hydrateHeatmapFromOpenMeteo,
   lookupWeatherAtTimestamp,
@@ -11,7 +12,9 @@ describe('weatherFallback risk and hydration', () => {
   const originalFetch = globalThis.fetch;
 
   afterEach(() => {
+    clearClientWeatherCacheForTests();
     globalThis.fetch = originalFetch;
+    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
@@ -187,5 +190,75 @@ describe('weatherFallback risk and hydration', () => {
     expect(hydratedHeatmap.warnings).not.toContain(
       'Partial weather failure: Open-Meteo returned HTTP 429.',
     );
+  });
+
+  it('retries once cleanly when Open-Meteo returns transient HTTP 429', async () => {
+    vi.useFakeTimers();
+    const t0Iso = '2026-12-10T12:00:00Z';
+    const t0Sec = Math.floor(Date.parse(t0Iso) / 1000);
+
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response('rate limited', { status: 429 }))
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            hourly_units: { snowfall: 'inch' },
+            hourly: {
+              time: [t0Sec],
+              wind_speed_10m: [26.0],
+              rain: [0.0],
+              showers: [0.0],
+              snowfall: [0.0],
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      );
+    globalThis.fetch = fetchMock as typeof fetch;
+
+    const unavailable: AnalyzeResponse = {
+      route_set_id: 'rs-retry',
+      effective_departure: t0Iso,
+      weather_available: false,
+      warnings: [],
+      recommended_route_id: 'route-1',
+      recommendation_reason: 'Weather unavailable',
+      routes: [
+        {
+          id: 'route-1',
+          summary: 'I-80',
+          label: 'Fastest · via I-80',
+          geometry: [
+            [-87.63, 41.88],
+            [-88.0, 41.8],
+          ],
+          distance_miles: 50,
+          duration_seconds: 3000,
+          summary_stats: null,
+          checkpoints: [
+            {
+              lat: 41.88,
+              lng: -87.63,
+              mile: 0,
+              weight_miles: 50,
+              eta: t0Iso,
+              weather: null,
+              risk_level: null,
+              risk_label: null,
+              reasons: [],
+            },
+          ],
+        },
+      ],
+    };
+
+    const promise = hydrateAnalysisFromOpenMeteo(unavailable, 40_000);
+    await vi.advanceTimersByTimeAsync(1500);
+    const hydrated = await promise;
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(hydrated.weather_available).toBe(true);
+    expect(hydrated.routes[0].checkpoints[0].risk_level).toBe(1);
   });
 });
