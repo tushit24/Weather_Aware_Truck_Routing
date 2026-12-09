@@ -164,14 +164,107 @@ async function parseErrorResponse(response: Response): Promise<ApiClientError> {
   }
 }
 
-export async function warmUpHealth(signal?: AbortSignal): Promise<void> {
+export const REQUEST_TIMEOUT_MS = 90_000;
+export const WARMUP_TIMEOUT_MS = 70_000;
+
+function sleepWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) {
+    return Promise.reject(new DOMException('Aborted', 'AbortError'));
+  }
+  return new Promise((resolve, reject) => {
+    const id = globalThis.setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      globalThis.clearTimeout(id);
+      reject(new DOMException('Aborted', 'AbortError'));
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+async function fetchWithTimeoutAndRetry(
+  url: string,
+  init: RequestInit,
+  options: {
+    signal?: AbortSignal;
+    timeoutMs?: number;
+    maxNetworkRetries?: number;
+    retryDelayMs?: number;
+  } = {},
+): Promise<Response> {
+  const {
+    signal: callerSignal,
+    timeoutMs = REQUEST_TIMEOUT_MS,
+    maxNetworkRetries = 1,
+    retryDelayMs = 1000,
+  } = options;
+
+  for (let attempt = 0; attempt <= maxNetworkRetries; attempt += 1) {
+    if (callerSignal?.aborted) {
+      throw new DOMException('Aborted', 'AbortError');
+    }
+
+    const attemptController = new AbortController();
+    let timedOut = false;
+    const onCallerAbort = () => attemptController.abort();
+    callerSignal?.addEventListener('abort', onCallerAbort, { once: true });
+
+    const timerId = globalThis.setTimeout(() => {
+      timedOut = true;
+      attemptController.abort();
+    }, timeoutMs);
+
+    try {
+      return await fetch(url, {
+        ...init,
+        signal: attemptController.signal,
+      });
+    } catch (err) {
+      if (callerSignal?.aborted) {
+        throw err;
+      }
+      if (timedOut) {
+        throw new ApiClientError(
+          'Request timed out while waiting for the backend. Please try again.',
+          'request_timeout',
+          504,
+        );
+      }
+      if (attempt < maxNetworkRetries) {
+        await sleepWithAbort(retryDelayMs, callerSignal);
+        continue;
+      }
+      throw new ApiClientError(
+        'Network error reaching the backend. If it is waking from sleep, wait a moment and try again.',
+        'network_error',
+        0,
+      );
+    } finally {
+      globalThis.clearTimeout(timerId);
+      callerSignal?.removeEventListener('abort', onCallerAbort);
+    }
+  }
+
+  throw new ApiClientError('Request failed unexpectedly.', 'network_error', 0);
+}
+
+export async function warmUpHealth(signal?: AbortSignal): Promise<boolean> {
   try {
-    await fetch(`${API_BASE_URL}/api/health`, {
-      method: 'GET',
-      signal,
-    });
+    const response = await fetchWithTimeoutAndRetry(
+      `${API_BASE_URL}/api/health`,
+      { method: 'GET' },
+      {
+        signal,
+        timeoutMs: WARMUP_TIMEOUT_MS,
+        maxNetworkRetries: 1,
+        retryDelayMs: 1500,
+      },
+    );
+    return response.ok;
   } catch {
-    // Ignore warm-up errors on initial page load
+    return false;
   }
 }
 
@@ -196,15 +289,19 @@ export async function fetchGeocode(
 export async function analyzeTrip(
   payload: AnalyzeRequest,
   signal?: AbortSignal,
+  timeoutMs = REQUEST_TIMEOUT_MS,
 ): Promise<AnalyzeResponse> {
-  const response = await fetch(`${API_BASE_URL}/api/analyze`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
+  const response = await fetchWithTimeoutAndRetry(
+    `${API_BASE_URL}/api/analyze`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(payload),
     },
-    body: JSON.stringify(payload),
-    signal,
-  });
+    { signal, timeoutMs, maxNetworkRetries: 1 },
+  );
 
   if (!response.ok) {
     throw await parseErrorResponse(response);
@@ -216,15 +313,19 @@ export async function analyzeTrip(
 export async function fetchHeatmap(
   payload: HeatmapRequest,
   signal?: AbortSignal,
+  timeoutMs = REQUEST_TIMEOUT_MS,
 ): Promise<HeatmapResponse> {
-  const response = await fetch(`${API_BASE_URL}/api/heatmap`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
+  const response = await fetchWithTimeoutAndRetry(
+    `${API_BASE_URL}/api/heatmap`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(payload),
     },
-    body: JSON.stringify(payload),
-    signal,
-  });
+    { signal, timeoutMs, maxNetworkRetries: 1 },
+  );
 
   if (!response.ok) {
     throw await parseErrorResponse(response);

@@ -98,6 +98,10 @@ _raw_cors = os.environ.get(
     "http://localhost:5173,http://127.0.0.1:5173",
 )
 CORS_ALLOWED_ORIGINS = [origin.strip() for origin in _raw_cors.split(",") if origin.strip()]
+MAPBOX_TOKEN = os.environ.get("MAPBOX_TOKEN", "")
+
+if not DEBUG:
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
 # NOTE: Route-set, weather, and DRF throttle counters use in-process LocMemCache,
 # so throttle counts are per-worker (run gunicorn with --workers 1). Set
@@ -112,6 +116,11 @@ REST_FRAMEWORK = {
         "heatmap": os.environ.get("THROTTLE_RATE_HEATMAP", "20/min"),
     },
 }
+
+if not DEBUG:
+    REST_FRAMEWORK["DEFAULT_RENDERER_CLASSES"] = (
+        "rest_framework.renderers.JSONRenderer",
+    )
 
 CACHES = {
     "default": {

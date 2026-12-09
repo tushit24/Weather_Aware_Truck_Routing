@@ -63,9 +63,30 @@ export function App() {
   );
   const [heatmapLoading, setHeatmapLoading] = useState(false);
   const [heatmapError, setHeatmapError] = useState<string | null>(null);
+  const [backendWaking, setBackendWaking] = useState(false);
 
   useEffect(() => {
-    void warmUpHealth();
+    const controller = new AbortController();
+    let settled = false;
+    const wakeNoticeTimer = window.setTimeout(() => {
+      if (!settled && !controller.signal.aborted) {
+        setBackendWaking(true);
+      }
+    }, 3000);
+
+    void warmUpHealth(controller.signal).then(() => {
+      settled = true;
+      window.clearTimeout(wakeNoticeTimer);
+      if (!controller.signal.aborted) {
+        setBackendWaking(false);
+      }
+    });
+
+    return () => {
+      settled = true;
+      window.clearTimeout(wakeNoticeTimer);
+      controller.abort();
+    };
   }, []);
 
   // Dev-only ?demo=1 loader; completely stripped from production builds
@@ -197,6 +218,7 @@ export function App() {
       destinationPlace,
       loadLb,
     }) => {
+      setBackendWaking(false);
       setErrorMessage(null);
       setSubmittedDepartureIso(departureIso);
       setAnalysisResult(data);
@@ -281,6 +303,17 @@ export function App() {
               analyzeMutation.mutate(values);
             }}
           />
+
+          {backendWaking ? (
+            <div
+              role="status"
+              aria-live="polite"
+              className="flex items-center gap-2.5 rounded-lg border border-sky-500/40 bg-sky-950/60 px-3.5 py-2.5 text-xs text-sky-200"
+            >
+              <span className="h-2 w-2 shrink-0 motion-safe:animate-pulse rounded-full bg-sky-400" />
+              <span>Starting the backend, this can take up to a minute</span>
+            </div>
+          ) : null}
 
           {errorMessage ? (
             <div
