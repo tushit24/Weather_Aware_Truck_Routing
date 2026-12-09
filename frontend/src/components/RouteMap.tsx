@@ -200,7 +200,7 @@ export const RouteMap = memo(function RouteMap({
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     mapRef.current?.fitBounds(bounds, {
       padding: isDesktop
-        ? { top: 120, bottom: 112, left: 56, right: 56 }
+        ? { top: 145, bottom: 96, left: 48, right: 48 }
         : { top: 52, bottom: 68, left: 24, right: 24 },
       duration: prefersReducedMotion ? 0 : 650,
     });

@@ -21,6 +21,10 @@ import {
 import { RouteCard } from './components/RouteCard';
 import { TripForm, type TripFormValues } from './components/TripForm';
 import { formatIsoForDisplay } from './utils/datetime';
+import {
+  hydrateAnalysisFromOpenMeteo,
+  hydrateHeatmapFromOpenMeteo,
+} from './utils/weatherFallback';
 
 const RouteMap = lazy(() =>
   import('./components/RouteMap').then((mod) => ({ default: mod.RouteMap })),
@@ -124,7 +128,22 @@ export function App() {
       },
       controller.signal,
     )
-      .then((data) => {
+      .then(async (data) => {
+        if (controller.signal.aborted) return;
+        const hasMissing =
+          !data.weather_available ||
+          data.frames.some((row) => row.some((cell) => cell === null));
+        if (hasMissing && data.points.length > 0) {
+          try {
+            data = await hydrateHeatmapFromOpenMeteo(
+              data,
+              snapshot.loadLb,
+              controller.signal,
+            );
+          } catch {
+            // Keep partial/unavailable backend response if browser fetch fails
+          }
+        }
         if (controller.signal.aborted) return;
         setHeatmapResult(data);
         setHeatmapLoading(false);
@@ -188,7 +207,7 @@ export function App() {
         destinationPlace = matches[0];
       }
 
-      const data = await analyzeTrip(
+      let data = await analyzeTrip(
         {
           origin: originPlace,
           destination: destinationPlace,
@@ -198,6 +217,18 @@ export function App() {
         },
         controller.signal,
       );
+
+      if (!data.weather_available && data.routes.length > 0) {
+        try {
+          data = await hydrateAnalysisFromOpenMeteo(
+            data,
+            values.loadLb,
+            controller.signal,
+          );
+        } catch {
+          // Preserve backend routes even if browser weather fallback fails
+        }
+      }
 
       if (controller.signal.aborted) {
         throw new DOMException('Aborted', 'AbortError');

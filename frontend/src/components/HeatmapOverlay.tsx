@@ -61,6 +61,7 @@ export const HeatmapOverlay = memo(function HeatmapOverlay({
   const [condition, setCondition] = useState<HeatmapCondition>('overall');
   const [isPlaying, setIsPlaying] = useState(false);
   const [mobileExpanded, setMobileExpanded] = useState(false);
+  const [desktopExpanded, setDesktopExpanded] = useState(true);
   const [benchResult, setBenchResult] = useState<string | null>(null);
 
   // Refs for zero-re-render rAF scrubbing
@@ -531,16 +532,16 @@ export const HeatmapOverlay = memo(function HeatmapOverlay({
     : null;
 
   return (
-    <div className="pointer-events-none absolute inset-x-2 bottom-2 z-10 flex flex-col items-start gap-2 sm:inset-x-3 sm:bottom-auto sm:top-3 sm:right-auto">
+    <div className="pointer-events-none absolute inset-x-2 bottom-2 z-10 flex flex-col items-start gap-2 sm:bottom-auto sm:left-auto sm:right-14 sm:top-2.5 sm:items-end">
       {isLoading ? (
-        <div className="pointer-events-auto inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-950/90 px-3 py-1.5 text-xs text-slate-200 shadow-lg backdrop-blur">
+        <div className="pointer-events-auto inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-950/85 px-3 py-1.5 text-xs text-slate-200 shadow-lg backdrop-blur">
           <span className="h-2 w-2 motion-safe:animate-pulse rounded-full bg-sky-400" />
           Loading 0–48h weather heatmap...
         </div>
       ) : null}
 
       {error ? (
-        <div className="pointer-events-auto flex items-center gap-3 rounded-lg border border-amber-500/40 bg-amber-950/90 px-3 py-2 text-xs text-amber-200 shadow-lg backdrop-blur">
+        <div className="pointer-events-auto flex items-center gap-3 rounded-lg border border-amber-500/40 bg-amber-950/85 px-3 py-2 text-xs text-amber-200 shadow-lg backdrop-blur">
           <span>Heatmap unavailable: {error}</span>
           <button
             type="button"
@@ -553,9 +554,9 @@ export const HeatmapOverlay = memo(function HeatmapOverlay({
       ) : null}
 
       {heatmap ? (
-        <div className="pointer-events-auto w-full max-w-2xl rounded-xl border border-slate-700/80 bg-slate-950/90 p-2.5 text-xs text-slate-200 shadow-xl backdrop-blur sm:p-3">
+        <div className="pointer-events-auto w-full max-w-lg rounded-xl border border-slate-700/75 bg-slate-950/75 px-2.5 py-2 text-xs text-slate-200 shadow-xl backdrop-blur-md">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center justify-between gap-2 w-full sm:w-auto">
+            <div className="flex w-full items-center justify-between gap-2">
               <div className="min-w-0">
                 <span
                   ref={relativeLabelRef}
@@ -571,18 +572,33 @@ export const HeatmapOverlay = memo(function HeatmapOverlay({
                 </span>
               </div>
 
-              <button
-                type="button"
-                aria-expanded={mobileExpanded}
-                onClick={() => setMobileExpanded((prev) => !prev)}
-                className="shrink-0 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] font-medium text-sky-300 hover:bg-slate-800 sm:hidden"
-              >
-                {mobileExpanded ? 'Collapse ▴' : 'Heatmap ▾'}
-              </button>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  aria-expanded={mobileExpanded}
+                  onClick={() => setMobileExpanded((prev) => !prev)}
+                  className="rounded-lg border border-slate-700 bg-slate-900/90 px-2 py-0.5 text-[11px] font-medium text-sky-300 hover:bg-slate-800 sm:hidden"
+                >
+                  {mobileExpanded ? 'Collapse ▴' : 'Heatmap ▾'}
+                </button>
+                <button
+                  type="button"
+                  aria-expanded={desktopExpanded}
+                  aria-label={
+                    desktopExpanded
+                      ? 'Collapse heatmap controls'
+                      : 'Expand heatmap controls'
+                  }
+                  onClick={() => setDesktopExpanded((prev) => !prev)}
+                  className="hidden rounded-lg border border-slate-700 bg-slate-900/90 px-2 py-0.5 text-[11px] font-medium text-sky-300 hover:bg-slate-800 sm:inline-flex"
+                >
+                  {desktopExpanded ? 'Hide Bar ▴' : 'Heatmap ▾'}
+                </button>
+              </div>
             </div>
 
             <div
-              className={`${mobileExpanded ? 'flex' : 'hidden sm:flex'} flex-wrap items-center gap-2`}
+              className={`${mobileExpanded ? 'flex' : 'hidden'} ${desktopExpanded ? 'sm:flex' : 'sm:hidden'} flex-wrap items-center gap-2`}
             >
               {hasConditionFrames ? (
                 <div
@@ -629,7 +645,7 @@ export const HeatmapOverlay = memo(function HeatmapOverlay({
 
           {heatmap.weather_available ? (
             <div
-              className={`${mobileExpanded ? 'flex' : 'hidden sm:flex'} mt-2.5 items-center gap-3`}
+              className={`${mobileExpanded ? 'flex' : 'hidden'} ${desktopExpanded ? 'sm:flex' : 'sm:hidden'} mt-2 items-center gap-2.5`}
             >
               <button
                 type="button"
@@ -716,7 +732,7 @@ export const HeatmapOverlay = memo(function HeatmapOverlay({
 
           {/* Heatmap Legend + Horizon / Warnings */}
           <div
-            className={`${mobileExpanded ? 'flex' : 'hidden sm:flex'} mt-2 flex-wrap items-center justify-between gap-2 border-t border-slate-800/80 pt-1.5 text-[10px] text-slate-300`}
+            className={`${mobileExpanded ? 'flex' : 'hidden'} ${desktopExpanded ? 'sm:flex' : 'sm:hidden'} mt-1.5 flex-wrap items-center justify-between gap-2 border-t border-slate-800/80 pt-1.5 text-[10px] text-slate-300`}
           >
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
               <span className="font-semibold uppercase tracking-wider text-slate-400">
@@ -753,7 +769,9 @@ export const HeatmapOverlay = memo(function HeatmapOverlay({
           ) : null}
 
           {heatmap.warnings.length > 0 ? (
-            <div className="mt-1.5 space-y-0.5 text-[11px] text-amber-200">
+            <div
+              className={`${mobileExpanded ? 'block' : 'hidden'} ${desktopExpanded ? 'sm:block' : 'sm:hidden'} mt-1.5 space-y-0.5 text-[11px] text-amber-200`}
+            >
               {heatmap.warnings.map((w) => (
                 <p key={w}>• {w}</p>
               ))}
