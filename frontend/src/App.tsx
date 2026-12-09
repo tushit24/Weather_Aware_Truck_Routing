@@ -396,7 +396,7 @@ export function App() {
       </aside>
 
       {/* Right Pane: Interactive Mapbox GL JS Map + Isolated Heatmap Slider */}
-      <main className="relative flex min-h-[62vh] flex-1 lg:min-h-0">
+      <main className="relative flex h-[68vh] min-h-[500px] w-full shrink-0 flex-col lg:h-full lg:min-h-0 lg:flex-1">
         <Suspense
           fallback={
             <div className="flex h-full w-full items-center justify-center bg-slate-950 text-xs text-slate-400">

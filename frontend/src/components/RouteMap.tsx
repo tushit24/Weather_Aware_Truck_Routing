@@ -284,191 +284,195 @@ export const RouteMap = memo(function RouteMap({
 
   return (
     <div className="relative h-full min-h-[420px] w-full flex-1 bg-slate-950">
-      <Map
-        ref={mapRef}
-        mapboxAccessToken={MAPBOX_TOKEN}
-        initialViewState={US_INITIAL_VIEW}
-        mapStyle="mapbox://styles/mapbox/dark-v11"
-        style={{ width: '100%', height: '100%' }}
-        cursor={cursor}
-        interactiveLayerIds={interactiveLayerIds}
-        onLoad={onMapLoad}
-        onMouseEnter={() => setCursor('pointer')}
-        onMouseLeave={() => setCursor('grab')}
-        onClick={handleMapClick}
-      >
-        <NavigationControl position="top-right" />
-
-        {/* Invisible anchor layer ensuring heatmap always inserts below routes & checkpoints */}
-        <Source
-          id="heatmap-anchor-src"
-          type="geojson"
-          data={EMPTY_ANCHOR_GEOJSON}
+      <div className="absolute inset-0">
+        <Map
+          ref={mapRef}
+          mapboxAccessToken={MAPBOX_TOKEN}
+          initialViewState={US_INITIAL_VIEW}
+          mapStyle="mapbox://styles/mapbox/dark-v11"
+          style={{ width: '100%', height: '100%' }}
+          cursor={cursor}
+          interactiveLayerIds={interactiveLayerIds}
+          onLoad={onMapLoad}
+          onMouseEnter={() => setCursor('pointer')}
+          onMouseLeave={() => setCursor('grab')}
+          onClick={handleMapClick}
         >
-          <Layer
-            id="routes-bottom-anchor"
-            type="circle"
-            paint={{ 'circle-radius': 0, 'circle-opacity': 0 }}
-          />
-        </Source>
+          <NavigationControl position="top-right" />
 
-        {routeSources.map(({ route, color, data }) => {
-          const isSelected = route.id === selectedRouteId;
-          const isRecommended = route.id === recommendedId;
-          return (
-            <Source
-              key={route.id}
-              id={`route-source-${route.id}`}
-              type="geojson"
-              data={data}
-            >
-              <Layer
-                id={`route-line-${route.id}`}
-                type="line"
-                layout={{
-                  'line-cap': 'round',
-                  'line-join': 'round',
-                }}
-                paint={{
-                  'line-color': color,
-                  'line-width': isSelected
-                    ? isRecommended
-                      ? 7.5
-                      : 6.5
-                    : isRecommended
-                      ? 4.5
-                      : 3.2,
-                  'line-opacity': isSelected ? 0.96 : 0.42,
-                }}
-              />
-            </Source>
-          );
-        })}
-
-        <Source
-          id="checkpoints-source"
-          type="geojson"
-          data={checkpointsGeoJson}
-        >
-          <Layer
-            id="checkpoints-circle"
-            type="circle"
-            filter={['==', ['get', 'routeId'], selectedRouteId ?? '']}
-            paint={{
-              'circle-color': [
-                'match',
-                ['get', 'risk_level'],
-                0,
-                RISK_VISUALS[0].hex,
-                1,
-                RISK_VISUALS[1].hex,
-                2,
-                RISK_VISUALS[2].hex,
-                3,
-                RISK_VISUALS[3].hex,
-                4,
-                RISK_VISUALS[4].hex,
-                '#64748b',
-              ],
-              'circle-stroke-color': '#ffffff',
-              'circle-stroke-width': [
-                'case',
-                ['==', ['get', 'risk_level'], 4],
-                2.5,
-                1.5,
-              ],
-              'circle-radius': [
-                'case',
-                ['>=', ['coalesce', ['get', 'risk_level'], 0], 3],
-                7.5,
-                6,
-              ],
-            }}
-          />
-        </Source>
-
-        {activePopup ? (
-          <Popup
-            longitude={activePopup.lng}
-            latitude={activePopup.lat}
-            anchor="bottom"
-            closeOnClick={false}
-            onClose={() => setActivePopup(null)}
-            maxWidth="min(300px, calc(100vw - 2rem))"
+          {/* Invisible anchor layer ensuring heatmap always inserts below routes & checkpoints */}
+          <Source
+            id="heatmap-anchor-src"
+            type="geojson"
+            data={EMPTY_ANCHOR_GEOJSON}
           >
-            <div className="space-y-1.5 text-xs text-slate-900">
-              <div className="flex items-center justify-between gap-2 border-b border-slate-200 pb-1">
-                <span className="font-bold">
-                  Mile {activePopup.mile.toFixed(1)}
-                </span>
-                <span className="inline-flex items-center gap-1.5 rounded border border-slate-300 bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold">
-                  <span
-                    className="inline-block h-2.5 w-2.5 rounded-full border border-slate-400"
-                    style={{
-                      backgroundColor:
-                        activePopup.risk_level !== null
-                          ? RISK_VISUALS[activePopup.risk_level].hex
-                          : '#64748b',
-                    }}
-                  />
-                  {activePopup.risk_label ?? 'Unavailable'}
-                </span>
-              </div>
+            <Layer
+              id="routes-bottom-anchor"
+              type="circle"
+              paint={{ 'circle-radius': 0, 'circle-opacity': 0 }}
+            />
+          </Source>
 
-              <div>
-                <span className="font-semibold">ETA (local):</span>{' '}
-                {formatCheckpointEtaLocal(
-                  activePopup.eta,
-                  activePopup.lat,
-                  activePopup.lng,
+          {routeSources.map(({ route, color, data }) => {
+            const isSelected = route.id === selectedRouteId;
+            const isRecommended = route.id === recommendedId;
+            return (
+              <Source
+                key={route.id}
+                id={`route-source-${route.id}`}
+                type="geojson"
+                data={data}
+              >
+                <Layer
+                  id={`route-line-${route.id}`}
+                  type="line"
+                  layout={{
+                    'line-cap': 'round',
+                    'line-join': 'round',
+                  }}
+                  paint={{
+                    'line-color': color,
+                    'line-width': isSelected
+                      ? isRecommended
+                        ? 7.5
+                        : 6.5
+                      : isRecommended
+                        ? 4.5
+                        : 3.2,
+                    'line-opacity': isSelected ? 0.96 : 0.42,
+                  }}
+                />
+              </Source>
+            );
+          })}
+
+          <Source
+            id="checkpoints-source"
+            type="geojson"
+            data={checkpointsGeoJson}
+          >
+            <Layer
+              id="checkpoints-circle"
+              type="circle"
+              filter={['==', ['get', 'routeId'], selectedRouteId ?? '']}
+              paint={{
+                'circle-color': [
+                  'match',
+                  ['get', 'risk_level'],
+                  0,
+                  RISK_VISUALS[0].hex,
+                  1,
+                  RISK_VISUALS[1].hex,
+                  2,
+                  RISK_VISUALS[2].hex,
+                  3,
+                  RISK_VISUALS[3].hex,
+                  4,
+                  RISK_VISUALS[4].hex,
+                  '#64748b',
+                ],
+                'circle-stroke-color': '#ffffff',
+                'circle-stroke-width': [
+                  'case',
+                  ['==', ['get', 'risk_level'], 4],
+                  2.5,
+                  1.5,
+                ],
+                'circle-radius': [
+                  'case',
+                  ['>=', ['coalesce', ['get', 'risk_level'], 0], 3],
+                  7.5,
+                  6,
+                ],
+              }}
+            />
+          </Source>
+
+          {activePopup ? (
+            <Popup
+              longitude={activePopup.lng}
+              latitude={activePopup.lat}
+              anchor="bottom"
+              closeOnClick={false}
+              onClose={() => setActivePopup(null)}
+              maxWidth="min(300px, calc(100vw - 2rem))"
+            >
+              <div className="space-y-1.5 text-xs text-slate-900">
+                <div className="flex items-center justify-between gap-2 border-b border-slate-200 pb-1">
+                  <span className="font-bold">
+                    Mile {activePopup.mile.toFixed(1)}
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 rounded border border-slate-300 bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold">
+                    <span
+                      className="inline-block h-2.5 w-2.5 rounded-full border border-slate-400"
+                      style={{
+                        backgroundColor:
+                          activePopup.risk_level !== null
+                            ? RISK_VISUALS[activePopup.risk_level].hex
+                            : '#64748b',
+                      }}
+                    />
+                    {activePopup.risk_label ?? 'Unavailable'}
+                  </span>
+                </div>
+
+                <div>
+                  <span className="font-semibold">ETA (local):</span>{' '}
+                  {formatCheckpointEtaLocal(
+                    activePopup.eta,
+                    activePopup.lat,
+                    activePopup.lng,
+                  )}
+                </div>
+
+                {activePopup.wind_mph !== null ? (
+                  <div className="grid grid-cols-3 gap-1 rounded bg-slate-100 p-1.5 text-center">
+                    <div>
+                      <div className="text-[10px] text-slate-500">Wind</div>
+                      <div className="font-semibold">
+                        {activePopup.wind_mph.toFixed(1)} mph
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] text-slate-500">Rain</div>
+                      <div className="font-semibold">
+                        {(activePopup.rain_in_hr ?? 0).toFixed(2)} in/hr
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] text-slate-500">Snow</div>
+                      <div className="font-semibold">
+                        {(activePopup.snow_in_hr ?? 0).toFixed(2)} in/hr
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <p className="text-slate-600">
+                    Weather forecast unavailable.
+                  </p>
                 )}
+
+                {activePopup.reasons.length > 0 ? (
+                  <div className="space-y-0.5 border-t border-slate-200 pt-1 text-[11px] text-slate-800">
+                    {activePopup.reasons.map((reason) => (
+                      <p
+                        key={reason}
+                        className={
+                          reason.toLowerCase().includes('escalated')
+                            ? 'font-semibold text-rose-700'
+                            : ''
+                        }
+                      >
+                        • {reason}
+                      </p>
+                    ))}
+                  </div>
+                ) : null}
               </div>
-
-              {activePopup.wind_mph !== null ? (
-                <div className="grid grid-cols-3 gap-1 rounded bg-slate-100 p-1.5 text-center">
-                  <div>
-                    <div className="text-[10px] text-slate-500">Wind</div>
-                    <div className="font-semibold">
-                      {activePopup.wind_mph.toFixed(1)} mph
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-[10px] text-slate-500">Rain</div>
-                    <div className="font-semibold">
-                      {(activePopup.rain_in_hr ?? 0).toFixed(2)} in/hr
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-[10px] text-slate-500">Snow</div>
-                    <div className="font-semibold">
-                      {(activePopup.snow_in_hr ?? 0).toFixed(2)} in/hr
-                    </div>
-                  </div>
-                </div>
-              ) : (
-                <p className="text-slate-600">Weather forecast unavailable.</p>
-              )}
-
-              {activePopup.reasons.length > 0 ? (
-                <div className="space-y-0.5 border-t border-slate-200 pt-1 text-[11px] text-slate-800">
-                  {activePopup.reasons.map((reason) => (
-                    <p
-                      key={reason}
-                      className={
-                        reason.toLowerCase().includes('escalated')
-                          ? 'font-semibold text-rose-700'
-                          : ''
-                      }
-                    >
-                      • {reason}
-                    </p>
-                  ))}
-                </div>
-              ) : null}
-            </div>
-          </Popup>
-        ) : null}
-      </Map>
+            </Popup>
+          ) : null}
+        </Map>
+      </div>
 
       {/* Legend */}
       <div className="pointer-events-auto absolute bottom-3 left-3 z-10 max-w-[calc(100%-1.5rem)] rounded-lg border border-slate-700/80 bg-slate-950/90 px-2.5 py-1.5 text-[10px] text-slate-200 shadow-lg backdrop-blur sm:px-3 sm:py-2 sm:text-[11px]">
