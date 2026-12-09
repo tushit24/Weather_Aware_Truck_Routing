@@ -1,29 +1,50 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
+import type { MapRef } from 'react-map-gl/mapbox';
 import {
   analyzeTrip,
   ApiClientError,
   fetchGeocode,
+  fetchHeatmap,
   warmUpHealth,
   type AnalyzeResponse,
+  type HeatmapResponse,
   type Place,
 } from './api/client';
+import { HeatmapOverlay } from './components/HeatmapOverlay';
 import { RouteCard } from './components/RouteCard';
 import { RouteMap } from './components/RouteMap';
 import { TripForm, type TripFormValues } from './components/TripForm';
 import { formatIsoForDisplay } from './utils/datetime';
 
+interface HeatmapParamsSnapshot {
+  routeSetId: string | null;
+  origin: Place;
+  destination: Place;
+  departure: string;
+  loadLb: number;
+}
+
 export function App() {
-  const activeControllerRef = useRef<AbortController | null>(null);
+  const mapRef = useRef<MapRef | null>(null);
+  const [mapLoaded, setMapLoaded] = useState(false);
+
+  const activeAnalyzeControllerRef = useRef<AbortController | null>(null);
+  const activeHeatmapControllerRef = useRef<AbortController | null>(null);
+  const lastHeatmapKeyRef = useRef<string | null>(null);
+
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [submittedDepartureIso, setSubmittedDepartureIso] = useState<string | null>(null);
   const [analysisResult, setAnalysisResult] = useState<AnalyzeResponse | null>(null);
   const [selectedRouteId, setSelectedRouteId] = useState<string | null>(null);
 
+  const [heatmapParams, setHeatmapParams] = useState<HeatmapParamsSnapshot | null>(null);
+  const [heatmapResult, setHeatmapResult] = useState<HeatmapResponse | null>(null);
+  const [heatmapLoading, setHeatmapLoading] = useState(false);
+  const [heatmapError, setHeatmapError] = useState<string | null>(null);
+
   useEffect(() => {
-    const controller = new AbortController();
-    void warmUpHealth(controller.signal);
-    return () => controller.abort();
+    void warmUpHealth();
   }, []);
 
   // Dev-only ?demo=1 loader; completely stripped from production builds
@@ -33,18 +54,63 @@ export function App() {
     }
     const params = new URLSearchParams(window.location.search);
     if (params.get('demo') === '1') {
-      void import('./dev/demoAnalysis').then(({ DEMO_ANALYSIS }) => {
+      void import('./dev/demoAnalysis').then(({ DEMO_ANALYSIS, DEMO_HEATMAP }) => {
         setAnalysisResult(DEMO_ANALYSIS);
         setSelectedRouteId(DEMO_ANALYSIS.recommended_route_id);
+        setHeatmapResult(DEMO_HEATMAP);
       });
     }
   }, []);
 
+  const triggerHeatmapFetch = useCallback((snapshot: HeatmapParamsSnapshot) => {
+    activeHeatmapControllerRef.current?.abort();
+    const controller = new AbortController();
+    activeHeatmapControllerRef.current = controller;
+
+    setHeatmapLoading(true);
+    setHeatmapError(null);
+
+    void fetchHeatmap(
+      {
+        route_set_id: snapshot.routeSetId,
+        origin: snapshot.origin,
+        destination: snapshot.destination,
+        departure: snapshot.departure,
+        load_lb: snapshot.loadLb,
+      },
+      controller.signal,
+    )
+      .then((data) => {
+        if (controller.signal.aborted) return;
+        setHeatmapResult(data);
+        setHeatmapLoading(false);
+      })
+      .catch((err) => {
+        if ((err as Error).name === 'AbortError' || controller.signal.aborted) {
+          return;
+        }
+        setHeatmapLoading(false);
+        setHeatmapError(
+          err instanceof ApiClientError
+            ? err.message
+            : (err as Error).message || 'Failed to load weather heatmap.',
+        );
+      });
+  }, []);
+
+  // Cleanup in-flight heatmap fetch on unmount
+  useEffect(() => {
+    return () => {
+      activeHeatmapControllerRef.current?.abort();
+    };
+  }, []);
+
   const analyzeMutation = useMutation({
     mutationFn: async (values: TripFormValues) => {
-      activeControllerRef.current?.abort();
+      activeAnalyzeControllerRef.current?.abort();
+      activeHeatmapControllerRef.current?.abort();
       const controller = new AbortController();
-      activeControllerRef.current = controller;
+      activeAnalyzeControllerRef.current = controller;
 
       let originPlace: Place | null = values.originPlace;
       if (!originPlace) {
@@ -87,15 +153,44 @@ export function App() {
         throw new DOMException('Aborted', 'AbortError');
       }
 
-      return { data, departureIso: values.departureIso };
+      return {
+        data,
+        departureIso: values.departureIso,
+        originPlace,
+        destinationPlace,
+        loadLb: values.loadLb,
+      };
     },
-    onSuccess: ({ data, departureIso }) => {
+    onSuccess: ({
+      data,
+      departureIso,
+      originPlace,
+      destinationPlace,
+      loadLb,
+    }) => {
       setErrorMessage(null);
       setSubmittedDepartureIso(departureIso);
       setAnalysisResult(data);
       setSelectedRouteId(
         data.recommended_route_id || data.routes[0]?.id || null,
       );
+
+      const effectiveDep = data.effective_departure || departureIso;
+      const nextKey = `${data.route_set_id ?? 'none'}:${loadLb}:${effectiveDep}`;
+      const snapshot: HeatmapParamsSnapshot = {
+        routeSetId: data.route_set_id,
+        origin: originPlace,
+        destination: destinationPlace,
+        departure: effectiveDep,
+        loadLb,
+      };
+      setHeatmapParams(snapshot);
+
+      if (lastHeatmapKeyRef.current !== nextKey) {
+        lastHeatmapKeyRef.current = nextKey;
+        setHeatmapResult(null);
+        triggerHeatmapFetch(snapshot);
+      }
     },
     onError: (err) => {
       if ((err as Error).name === 'AbortError') {
@@ -108,6 +203,16 @@ export function App() {
       }
     },
   });
+
+  const handleMapLoad = useCallback(() => {
+    setMapLoaded(true);
+  }, []);
+
+  const handleRetryHeatmap = useCallback(() => {
+    if (heatmapParams) {
+      triggerHeatmapFetch(heatmapParams);
+    }
+  }, [heatmapParams, triggerHeatmapFetch]);
 
   const departureAdjusted =
     analysisResult?.effective_departure &&
@@ -209,12 +314,23 @@ export function App() {
         </div>
       </aside>
 
-      {/* Right Pane: Interactive Mapbox GL JS Map */}
+      {/* Right Pane: Interactive Mapbox GL JS Map + Isolated Heatmap Slider */}
       <main className="relative flex min-h-[420px] flex-1 lg:min-h-0">
         <RouteMap
+          mapRef={mapRef}
+          onMapLoad={handleMapLoad}
+          mapLoaded={mapLoaded}
           analysis={analysisResult}
           selectedRouteId={selectedRouteId}
           onSelectRoute={setSelectedRouteId}
+        />
+        <HeatmapOverlay
+          mapRef={mapRef}
+          mapLoaded={mapLoaded}
+          heatmap={heatmapResult}
+          isLoading={heatmapLoading}
+          error={heatmapError}
+          onRetry={handleRetryHeatmap}
         />
       </main>
     </div>

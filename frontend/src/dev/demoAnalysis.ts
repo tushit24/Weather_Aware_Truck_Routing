@@ -1,4 +1,4 @@
-import type { AnalyzeResponse } from '../api/client';
+import type { AnalyzeResponse, HeatmapResponse, RiskLevel } from '../api/client';
 
 /**
  * Dev-only fixture with checkpoints across all 5 risk levels (0..4)
@@ -277,3 +277,107 @@ export const DEMO_ANALYSIS: AnalyzeResponse = {
     },
   ],
 };
+
+export const DEMO_HEATMAP: HeatmapResponse = (() => {
+  // Corridor points demonstrating:
+  // - calm corridor (0)
+  // - 4 neighboring Moderate points in eastern IA (-91.1..-90.5, 41.6)
+  // - 1 isolated Severe point in western NE (-101.0, 41.1)
+  // - 1 isolated No Travel point in central NE (-98.0, 40.8)
+  const points: [number, number][] = [
+    [41.88, -87.63],
+    [41.78, -88.45],
+    [41.68, -89.30],
+    // 4 neighboring Moderate points (~12 mi spacing)
+    [41.62, -90.50],
+    [41.60, -90.70],
+    [41.58, -90.90],
+    [41.56, -91.10],
+    // Calm stretch across central IA & eastern NE
+    [41.60, -93.61],
+    [41.26, -95.93],
+    // Isolated No Travel point
+    [40.82, -98.00],
+    // Calm gap
+    [40.95, -99.40],
+    // Isolated Severe point
+    [41.14, -101.00],
+    // Calm western stretch into Denver
+    [40.40, -102.90],
+    [39.74, -104.99],
+  ];
+
+  const baseOverall: RiskLevel[] = [
+    0, 0, 0,
+    1, 1, 1, 1, // 4 neighboring Moderate
+    0, 0,
+    4,          // isolated No Travel
+    0,
+    3,          // isolated Severe
+    0, 0,
+  ];
+  const baseWind: RiskLevel[] = [
+    0, 0, 0,
+    1, 1, 1, 1,
+    0, 0,
+    4,
+    0,
+    3,
+    0, 0,
+  ];
+  const baseRain: RiskLevel[] = [
+    0, 0, 0,
+    1, 0, 1, 0,
+    0, 0,
+    2,
+    0,
+    1,
+    0, 0,
+  ];
+  const baseSnow: RiskLevel[] = [
+    0, 0, 0,
+    0, 0, 0, 0,
+    0, 0,
+    3,
+    0,
+    0,
+    0, 0,
+  ];
+
+  // Produce 49 frames with slight spatial drift over time so scrubbing shows movement
+  const frames: (RiskLevel | null)[][] = [];
+  const windFrames: (RiskLevel | null)[][] = [];
+  const rainFrames: (RiskLevel | null)[][] = [];
+  const snowFrames: (RiskLevel | null)[][] = [];
+
+  for (let h = 0; h < 49; h++) {
+    const shift = Math.floor(h / 12) % 2;
+    frames.push(
+      baseOverall.map((lvl, idx) =>
+        shift === 1 && idx === 10 ? 2 : lvl,
+      ),
+    );
+    windFrames.push([...baseWind]);
+    rainFrames.push([...baseRain]);
+    snowFrames.push([...baseSnow]);
+  }
+
+  return {
+    route_set_id: 'demo-route-set-1',
+    start_time: '2026-12-10T12:00:00Z',
+    effective_departure: '2026-12-10T12:00:00Z',
+    timing_note:
+      'Demo heatmap frame h covers start_time + h hours (no temporal interpolation).',
+    hours: 49,
+    point_count: points.length,
+    points,
+    frames,
+    condition_frames: {
+      wind: windFrames,
+      rain: rainFrames,
+      snow: snowFrames,
+    },
+    warnings: [],
+    weather_available: true,
+  };
+})();

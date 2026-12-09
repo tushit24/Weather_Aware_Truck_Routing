@@ -79,6 +79,36 @@ export interface AnalyzeResponse {
   routes: AnalyzeRoute[];
 }
 
+export type HeatmapCondition = 'overall' | 'wind' | 'rain' | 'snow';
+
+export interface HeatmapConditionFrames {
+  wind: (RiskLevel | null)[][];
+  rain: (RiskLevel | null)[][];
+  snow: (RiskLevel | null)[][];
+}
+
+export interface HeatmapRequest {
+  route_set_id?: string | null;
+  origin?: Place | string;
+  destination?: Place | string;
+  departure: string;
+  load_lb: number;
+}
+
+export interface HeatmapResponse {
+  route_set_id: string;
+  start_time: string;
+  effective_departure: string;
+  timing_note: string;
+  hours: number;
+  point_count: number;
+  points: [number, number][]; // [lat, lng]
+  frames: (RiskLevel | null)[][];
+  condition_frames?: HeatmapConditionFrames;
+  warnings: string[];
+  weather_available: boolean;
+}
+
 export interface ApiErrorPayload {
   error?: {
     code?: string;
@@ -161,4 +191,24 @@ export async function analyzeTrip(
   }
 
   return (await response.json()) as AnalyzeResponse;
+}
+
+export async function fetchHeatmap(
+  payload: HeatmapRequest,
+  signal?: AbortSignal,
+): Promise<HeatmapResponse> {
+  const response = await fetch(`${API_BASE_URL}/api/heatmap`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(payload),
+    signal,
+  });
+
+  if (!response.ok) {
+    throw await parseErrorResponse(response);
+  }
+
+  return (await response.json()) as HeatmapResponse;
 }

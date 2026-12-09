@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import Map, {
   Layer,
   NavigationControl,
@@ -14,11 +14,18 @@ import { formatCheckpointEtaLocal } from '../utils/timezone';
 
 const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN || '';
 
+const EMPTY_ANCHOR_GEOJSON = {
+  type: 'FeatureCollection' as const,
+  features: [],
+};
+
 interface RouteMapProps {
+  mapRef: React.RefObject<MapRef | null>;
+  onMapLoad: () => void;
+  mapLoaded: boolean;
   analysis: AnalyzeResponse | null;
   selectedRouteId: string | null;
   onSelectRoute: (routeId: string) => void;
-  heatmapSlot?: ReactNode;
 }
 
 interface ActivePopupState {
@@ -66,15 +73,24 @@ function computeRoutesBounds(
   ];
 }
 
-export function RouteMap({
+export const RouteMap = memo(function RouteMap({
+  mapRef,
+  onMapLoad,
+  mapLoaded,
   analysis,
   selectedRouteId,
   onSelectRoute,
-  heatmapSlot,
 }: RouteMapProps) {
-  const mapRef = useRef<MapRef | null>(null);
+  if (import.meta.env.DEV) {
+    const w = window as unknown as {
+      __HEATMAP_PERF__?: { routeMapRenders: number; setDataTimesMs: number[] };
+    };
+    w.__HEATMAP_PERF__ ??= { routeMapRenders: 0, setDataTimesMs: [] };
+    w.__HEATMAP_PERF__.routeMapRenders =
+      (w.__HEATMAP_PERF__.routeMapRenders ?? 0) + 1;
+  }
+
   const lastFitKeyRef = useRef<string | null>(null);
-  const [mapLoaded, setMapLoaded] = useState(false);
   const [cursor, setCursor] = useState<string>('grab');
   const [activePopup, setActivePopup] = useState<ActivePopupState | null>(null);
 
@@ -152,7 +168,7 @@ export function RouteMap({
     if (map.getLayer(selectedLayerId) && map.getLayer('checkpoints-circle')) {
       map.moveLayer(selectedLayerId, 'checkpoints-circle');
     }
-  }, [mapLoaded, selectedRouteId, routes]);
+  }, [mapLoaded, selectedRouteId, routes, mapRef]);
 
   // Fit map bounds once per new analysis result (do not refit when switching routes)
   const analysisFitKey = useMemo(
@@ -174,11 +190,11 @@ export function RouteMap({
     const isDesktop = typeof window !== 'undefined' && window.innerWidth >= 1024;
     mapRef.current?.fitBounds(bounds, {
       padding: isDesktop
-        ? { top: 48, bottom: 112, left: 56, right: 56 }
-        : { top: 32, bottom: 96, left: 32, right: 32 },
+        ? { top: 120, bottom: 112, left: 56, right: 56 }
+        : { top: 110, bottom: 96, left: 32, right: 32 },
       duration: 650,
     });
-  }, [mapLoaded, analysisFitKey, routes]);
+  }, [mapLoaded, analysisFitKey, routes, mapRef]);
 
   function handleMapClick(e: MapMouseEvent) {
     const features = (e.features ?? []) as unknown as Array<{
@@ -259,15 +275,21 @@ export function RouteMap({
         style={{ width: '100%', height: '100%' }}
         cursor={cursor}
         interactiveLayerIds={interactiveLayerIds}
-        onLoad={() => setMapLoaded(true)}
+        onLoad={onMapLoad}
         onMouseEnter={() => setCursor('pointer')}
         onMouseLeave={() => setCursor('grab')}
         onClick={handleMapClick}
       >
         <NavigationControl position="top-right" />
 
-        {/* Reserved slot for future 0-48h weather heatmap layer */}
-        {heatmapSlot}
+        {/* Invisible anchor layer ensuring heatmap always inserts below routes & checkpoints */}
+        <Source id="heatmap-anchor-src" type="geojson" data={EMPTY_ANCHOR_GEOJSON}>
+          <Layer
+            id="routes-bottom-anchor"
+            type="circle"
+            paint={{ 'circle-radius': 0, 'circle-opacity': 0 }}
+          />
+        </Source>
 
         {routeSources.map(({ route, color, data }) => {
           const isSelected = route.id === selectedRouteId;
@@ -426,8 +448,8 @@ export function RouteMap({
       {/* Legend */}
       <div className="pointer-events-auto absolute bottom-3 left-3 z-10 max-w-[calc(100%-1.5rem)] rounded-lg border border-slate-700/80 bg-slate-950/90 px-3 py-2 text-[11px] text-slate-200 shadow-lg backdrop-blur">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <span className="font-semibold text-slate-400 uppercase tracking-wider text-[10px]">
-            Risk:
+          <span className="font-semibold uppercase tracking-wider text-slate-400 text-[10px]">
+            Checkpoints:
           </span>
           {([0, 1, 2, 3, 4] as RiskLevel[]).map((lvl) => {
             const v = RISK_VISUALS[lvl];
@@ -445,7 +467,7 @@ export function RouteMap({
 
         {routes.length > 0 ? (
           <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-slate-800 pt-1.5">
-            <span className="font-semibold text-slate-400 uppercase tracking-wider text-[10px]">
+            <span className="font-semibold uppercase tracking-wider text-slate-400 text-[10px]">
               Routes:
             </span>
             {routes.map((r, idx) => (
@@ -477,4 +499,4 @@ export function RouteMap({
       </div>
     </div>
   );
-}
+});

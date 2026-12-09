@@ -176,6 +176,48 @@ class TestWeatherClient:
             get_weather_at(pt, naive)
 
     @patch("trips.services.weather._session.get")
+    def test_analyze_day0_does_not_prevent_heatmap_48h_fetch_on_same_coord(self, mock_get):
+        base_dt = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
+        t0 = int(base_dt.timestamp())
+        t_day2 = t0 + 48 * 3600
+
+        pt = Place(lat=40.0, lng=-90.0)
+        # First call covers day 0 (analyze)
+        mock_get.return_value = _mock_response(
+            200,
+            _mock_open_meteo_entry(
+                40.0,
+                -90.0,
+                times=[t0 + h * 3600 for h in range(24)],
+                winds=[10.0] * 24,
+                rains=[0.0] * 24,
+                showers=[0.0] * 24,
+                snows=[0.0] * 24,
+            ),
+        )
+        fetch_weather_batch([(pt, base_dt)])
+        assert mock_get.call_count == 1
+
+        # Second call covers +48h (heatmap) on the exact same coordinate -> must fetch!
+        mock_get.return_value = _mock_response(
+            200,
+            _mock_open_meteo_entry(
+                40.0,
+                -90.0,
+                times=[t0 + h * 3600 for h in range(72)],
+                winds=[22.0] * 72,
+                rains=[0.0] * 72,
+                showers=[0.0] * 72,
+                snows=[0.0] * 72,
+            ),
+        )
+        fetch_weather_batch([(pt, base_dt + timedelta(hours=48))])
+        assert mock_get.call_count == 2
+        weather_48, beyond = get_weather_with_status(pt, datetime.fromtimestamp(t_day2, tz=timezone.utc))
+        assert beyond is False
+        assert weather_48.wind_mph == pytest.approx(22.0)
+
+    @patch("trips.services.weather._session.get")
     def test_timeout_raises_upstream_error(self, mock_get):
         mock_get.side_effect = requests.Timeout("timed out")
         pt = Place(lat=40.0, lng=-90.0)

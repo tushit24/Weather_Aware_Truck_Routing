@@ -185,7 +185,28 @@ def _fetch_open_meteo_chunk(
                 if allowed_hours is None or hour_ts in allowed_hours:
                     cache_updates[_cache_key(lat_r, lng_r, hour_ts)] = hw
 
-            if last_hour_ts is not None and last_weather is not None:
+            end_date_limit_ts = (
+                int(
+                    datetime.strptime(date_window[1], "%Y-%m-%d")
+                    .replace(tzinfo=timezone.utc)
+                    .timestamp()
+                )
+                + 23 * 3600
+                if date_window is not None
+                else None
+            )
+            max_horizon_date = datetime.now(timezone.utc).date() + timedelta(
+                days=OPEN_METEO_FORECAST_DAYS - 1
+            )
+            is_full_horizon_request = (
+                date_window is None
+                or date_window[1] >= max_horizon_date.strftime("%Y-%m-%d")
+            )
+
+            if last_hour_ts is not None and last_weather is not None and (
+                is_full_horizon_request
+                or (end_date_limit_ts is not None and last_hour_ts < end_date_limit_ts)
+            ):
                 cache_updates[_last_hour_cache_key(lat_r, lng_r)] = (last_hour_ts, last_weather)
 
         if cache_updates:
