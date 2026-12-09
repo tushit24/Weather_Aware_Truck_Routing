@@ -192,7 +192,8 @@ def _format_duration_hm(seconds: float) -> str:
 
 def _display_label(analysis: RouteAnalysis) -> str:
     clean_summary = _collapse_duplicate_roads(analysis.route.summary)
-    return f"{analysis.route.id} (via {clean_summary})"
+    route_num = analysis.route.id.replace("route-", "Route ")
+    return f"{route_num} (via {clean_summary})"
 
 
 def _build_reason(
@@ -200,14 +201,21 @@ def _build_reason(
     runner_up: RouteAnalysis | None,
     fastest: RouteAnalysis | None = None,
     all_low_risk: bool = False,
+    all_no_travel: bool = False,
 ) -> str:
     if all_low_risk:
         return "All routes are Low risk; the fastest route is recommended."
 
+    delay_prefix = (
+        "All routes encounter No Travel conditions; consider delaying departure. "
+        if all_no_travel
+        else ""
+    )
+
     best_name = _display_label(best)
     if runner_up is None:
         return (
-            f"{best_name} is the only available route "
+            f"{delay_prefix}{best_name} is the only available route "
             f"(avg risk {best.stats.avg_risk:.2f}, max {best.stats.max_risk_level.label})."
         )
 
@@ -222,22 +230,22 @@ def _build_reason(
 
     if b_nt < o_nt:
         return (
-            f"Recommended {best_name} because it minimizes No Travel exposure "
+            f"{delay_prefix}Recommended {best_name} because it minimizes No Travel exposure "
             f"({b_nt:.1f} vs {o_nt:.1f} mi on {other_name})."
         )
     if b_sev < o_sev:
         return (
-            f"Recommended {best_name} because it has fewer Severe weather miles "
+            f"{delay_prefix}Recommended {best_name} because it has fewer Severe weather miles "
             f"({b_sev:.1f} vs {o_sev:.1f} mi on {other_name})."
         )
     if b_hi < o_hi:
         return (
-            f"Recommended {best_name} because it has fewer High risk miles "
+            f"{delay_prefix}Recommended {best_name} because it has fewer High risk miles "
             f"({b_hi:.1f} vs {o_hi:.1f} mi on {other_name})."
         )
     if b_avg < o_avg:
         return (
-            f"Recommended {best_name} because it has the lowest mile-weighted average risk "
+            f"{delay_prefix}Recommended {best_name} because it has the lowest mile-weighted average risk "
             f"({b_avg:.2f} vs {o_avg:.2f} on {other_name})."
         )
     if best.route.duration_seconds < runner_up.route.duration_seconds:
@@ -255,12 +263,12 @@ def _build_reason(
             elif f_hi > b_hi or f_avg > b_avg:
                 fastest_note = f", with lower weather risk than {fastest_name}"
         return (
-            f"Recommended {best_name}: tied with {other_name} on lowest weather risk "
+            f"{delay_prefix}Recommended {best_name}: tied with {other_name} on lowest weather risk "
             f"(avg {b_avg:.2f}) with a shorter travel time "
             f"({_format_duration_hm(best.route.duration_seconds)} vs "
             f"{_format_duration_hm(runner_up.route.duration_seconds)}){fastest_note}."
         )
-    return f"Recommended {best_name} (tied on weather risk and travel time)."
+    return f"{delay_prefix}Recommended {best_name} (tied on weather risk and travel time)."
 
 
 def recommend_best_route(analyses: Sequence[RouteAnalysis]) -> tuple[str, str]:
@@ -276,9 +284,11 @@ def recommend_best_route(analyses: Sequence[RouteAnalysis]) -> tuple[str, str]:
         a.stats.max_risk_level == RiskLevel.LOW and round(a.stats.avg_risk, 2) == 0.0
         for a in analyses
     )
+    all_no_travel = all(round(a.stats.no_travel_miles, 1) > 0.0 for a in analyses)
     return best.route.id, _build_reason(
         best,
         runner_up,
         fastest=fastest,
         all_low_risk=all_low_risk,
+        all_no_travel=all_no_travel,
     )

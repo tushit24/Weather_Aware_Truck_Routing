@@ -148,6 +148,20 @@ class TestRecommendationEngine:
         assert rec_id == "route-2"
         assert "average risk" in reason.lower()
 
+    def test_all_no_travel_routes_advise_delaying_departure(self):
+        r1 = _make_route("route-1", "I-80", 100.0, 5000.0)
+        r2 = _make_route("route-2", "I-70", 120.0, 6000.0)
+        cps1 = [_cp(0.0, RiskLevel.NO_TRAVEL), _cp(100.0, RiskLevel.NO_TRAVEL)]
+        cps2 = [_cp(0.0, RiskLevel.LOW), _cp(50.0, RiskLevel.NO_TRAVEL), _cp(100.0, RiskLevel.LOW)]
+        a1 = RouteAnalysis(r1, "Route 1", cps1, summarize_route_risk(cps1))
+        a2 = RouteAnalysis(r2, "Route 2", cps2, summarize_route_risk(cps2))
+
+        rec_id, reason = recommend_best_route([a1, a2])
+        assert rec_id == "route-2"
+        assert "consider delaying departure" in reason.lower()
+        assert "Route 2" in reason
+        assert "route-2" not in reason
+
     def test_all_low_risk_returns_clean_recommendation_reason(self):
         r1 = _make_route("route-1", "I-80", 100.0, 6000.0)
         r2 = _make_route("route-2", "I-88", 110.0, 6600.0)

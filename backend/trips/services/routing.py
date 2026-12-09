@@ -270,6 +270,12 @@ def get_routes(
     origin_lng_lat = origin_place.to_lng_lat()
     dest_lng_lat = dest_place.to_lng_lat()
 
+    if haversine(origin_lng_lat, dest_lng_lat) < 0.25:
+        raise InvalidInputError(
+            "Origin and destination must be different locations.",
+            code="same_origin_destination",
+        )
+
     primary_candidates = _fetch_mapbox_directions(
         [origin_lng_lat, dest_lng_lat],
         alternatives=True,

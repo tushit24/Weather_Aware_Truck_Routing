@@ -298,3 +298,175 @@ class TestAnalyzeEndpoint:
         )
         assert resp_load.status_code == 400
         assert resp_load.json()["error"]["code"] == "invalid_load"
+
+    def test_same_origin_destination_returns_400(self):
+        client = Client()
+        valid_dep = (datetime.now(timezone.utc) + timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        resp = client.post(
+            "/api/analyze",
+            data={
+                "origin": {"lat": 41.88, "lng": -87.63, "name": "Chicago"},
+                "destination": {"lat": 41.88, "lng": -87.63, "name": "Chicago"},
+                "departure": valid_dep,
+                "load_lb": 30000,
+            },
+            content_type="application/json",
+        )
+        assert resp.status_code == 400
+        assert resp.json()["error"]["code"] == "same_origin_destination"
+
+    @patch("trips.services.analyze.get_weather_with_status")
+    @patch("trips.services.analyze.fetch_weather_batch")
+    @patch("trips.services.analyze.get_routes")
+    def test_load_weight_20k_vs_45k_changes_recommendation_for_identical_weather(
+        self,
+        mock_get_routes,
+        mock_fetch_batch,
+        mock_get_weather,
+    ):
+        # Route 1 (faster): midpoint experiences 42 mph wind -> High at 20k lb, Severe at 45k lb
+        # Route 2 (slower): one checkpoint has 0.6 in/hr rain -> Severe at both 20k and 45k lb
+        r1 = _build_mock_route("route-1", "I-80 E", 0.0, 7200.0)
+        r2 = _build_mock_route("route-2", "I-88 W", 20.0, 7800.0)
+        mock_get_routes.return_value = RouteSearchResult(routes=[r1, r2], warnings=[])
+
+        def weather_for_point(place, eta):
+            # r1 stays along lat=40.0; multiple checkpoints around midpoint get 42 mph wind
+            if abs(place.lat - 40.0) < 0.02 and abs(place.lng - (-89.0)) < 0.6:
+                return HourlyWeather(wind_mph=42.0, rain_in_hr=0.0, snow_in_hr=0.0), False
+            # r2 bends south (+20 mi perpendicular from east); single midpoint gets 0.6 in/hr rain
+            if place.lat < 39.85 and abs(place.lng - (-89.0)) < 0.15:
+                return HourlyWeather(wind_mph=10.0, rain_in_hr=0.6, snow_in_hr=0.0), False
+            return HourlyWeather(wind_mph=10.0, rain_in_hr=0.0, snow_in_hr=0.0), False
+
+        mock_get_weather.side_effect = weather_for_point
+        dep = (datetime.now(timezone.utc) + timedelta(hours=3)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        client = Client()
+
+        resp_light = client.post(
+            "/api/analyze",
+            data={
+                "origin": {"lat": 40.0, "lng": -90.0},
+                "destination": {"lat": 40.0, "lng": -88.0},
+                "departure": dep,
+                "load_lb": 20000,
+                "interval": 25,
+            },
+            content_type="application/json",
+        )
+        resp_heavy = client.post(
+            "/api/analyze",
+            data={
+                "origin": {"lat": 40.0, "lng": -90.0},
+                "destination": {"lat": 40.0, "lng": -88.0},
+                "departure": dep,
+                "load_lb": 45000,
+                "interval": 25,
+            },
+            content_type="application/json",
+        )
+
+        assert resp_light.status_code == 200
+        assert resp_heavy.status_code == 200
+        light_data = resp_light.json()
+        heavy_data = resp_heavy.json()
+
+        # At 20k lb, r1 has 0 Severe miles so r1 beats r2; at 45k lb, r1 escalates to more Severe miles -> r2 wins
+        assert light_data["routes"][0]["summary_stats"]["severe_miles"] == 0.0
+        assert heavy_data["routes"][0]["summary_stats"]["severe_miles"] > heavy_data["routes"][1]["summary_stats"]["severe_miles"]
+        assert light_data["recommended_route_id"] == "route-1"
+        assert heavy_data["recommended_route_id"] == "route-2"
+
+    @patch("trips.services.analyze.get_weather_with_status")
+    @patch("trips.services.analyze.fetch_weather_batch")
+    @patch("trips.services.analyze.get_routes")
+    def test_edge_cases_short_long_no_route_single_route_and_load_bounds(
+        self,
+        mock_get_routes,
+        mock_fetch_batch,
+        mock_get_weather,
+    ):
+        mock_get_weather.return_value = (
+            HourlyWeather(wind_mph=10.0, rain_in_hr=0.0, snow_in_hr=0.0),
+            False,
+        )
+        dep = (datetime.now(timezone.utc) + timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        client = Client()
+
+        # 1. Short trip under 10 miles (4 miles) + 1 lb load
+        short_geom = [[-90.0, 40.0], perpendicular_offset([-90.0, 40.0], [-89.0, 40.0], -4.0, base_point=[-90.0, 40.0])]
+        short_route = RouteOption(
+            id="route-1",
+            geometry=short_geom,
+            distance_miles=4.0,
+            duration_seconds=300.0,
+            summary="Local Rd",
+            segment_durations=[300.0],
+            segment_distances=[4.0],
+        )
+        mock_get_routes.return_value = RouteSearchResult(routes=[short_route], warnings=["Only 1 distinct route(s) found."])
+        resp_short = client.post(
+            "/api/analyze",
+            data={
+                "origin": {"lat": 40.0, "lng": -90.0},
+                "destination": {"lat": 40.06, "lng": -90.0},
+                "departure": dep,
+                "load_lb": 1,
+                "interval": "auto",
+            },
+            content_type="application/json",
+        )
+        assert resp_short.status_code == 200
+        short_data = resp_short.json()
+        assert len(short_data["routes"]) == 1
+        assert len(short_data["routes"][0]["checkpoints"]) == 2
+        assert short_data["warnings"] == ["Only 1 distinct route(s) found."]
+
+        # 2. Long trip > 1500 miles (2,000 coords, 150,000 lb load) + beyond horizon warning
+        pts = [[-120.0 + i * 0.02, 40.0 + (0.01 if i % 2 else 0.0)] for i in range(1800)]
+        long_route = RouteOption(
+            id="route-1",
+            geometry=pts,
+            distance_miles=1850.0,
+            duration_seconds=100_000.0,
+            summary="I-80 E",
+            segment_durations=[100_000.0 / 1799] * 1799,
+            segment_distances=[1850.0 / 1799] * 1799,
+        )
+        mock_get_routes.return_value = RouteSearchResult(routes=[long_route], warnings=[])
+        mock_get_weather.return_value = (
+            HourlyWeather(wind_mph=10.0, rain_in_hr=0.0, snow_in_hr=0.0),
+            True,
+        )
+        resp_long = client.post(
+            "/api/analyze",
+            data={
+                "origin": {"lat": 40.0, "lng": -120.0},
+                "destination": {"lat": 40.0, "lng": -84.0},
+                "departure": dep,
+                "load_lb": 150000,
+                "interval": "auto",
+            },
+            content_type="application/json",
+        )
+        assert resp_long.status_code == 200
+        long_data = resp_long.json()
+        assert len(long_data["routes"][0]["geometry"]) <= 1500
+        assert 30 <= len(long_data["routes"][0]["checkpoints"]) <= 55
+        assert any("forecast horizon" in w.lower() for w in long_data["warnings"])
+
+        # 3. No road route / unsupported region -> structured 404 JSON
+        from trips.services.errors import NotFoundError
+        mock_get_routes.side_effect = NotFoundError("No driving route found.", code="no_route_found")
+        resp_noroute = client.post(
+            "/api/analyze",
+            data={
+                "origin": {"lat": 21.31, "lng": -157.86},
+                "destination": {"lat": 35.68, "lng": 139.69},
+                "departure": dep,
+                "load_lb": 40000,
+            },
+            content_type="application/json",
+        )
+        assert resp_noroute.status_code == 404
+        assert resp_noroute.json()["error"]["code"] == "no_route_found"

@@ -274,6 +274,11 @@ class TestRoutingService:
         with pytest.raises(InvalidInputError):
             get_routes([-90.0, 40.0], DEST)  # type: ignore[arg-type]
 
+    def test_same_origin_and_destination_raises_invalid_input(self):
+        with pytest.raises(InvalidInputError) as exc_info:
+            get_routes(ORIGIN, Place(lat=ORIGIN.lat, lng=ORIGIN.lng, name="Same"))
+        assert exc_info.value.code == "same_origin_destination"
+
     @patch("trips.services.routing._session.get")
     def test_no_route_found_raises_not_found(self, mock_get):
         mock_get.return_value = _mock_response(

@@ -290,3 +290,34 @@ class TestHeatmapEndpoint:
         )
         assert resp.status_code == 400
         assert resp.json()["error"]["code"] == "missing_or_expired_route_set"
+
+    @patch("trips.services.weather._session.get")
+    @patch("trips.services.heatmap.get_routes")
+    def test_total_weather_failure_returns_200_with_weather_available_false(
+        self,
+        mock_get_routes,
+        mock_weather_get,
+    ):
+        r1 = _build_long_route("route-1", "I-80", 0.0, length_deg=1.5)
+        mock_get_routes.return_value = RouteSearchResult(routes=[r1], warnings=[])
+
+        fail_resp = Mock()
+        fail_resp.status_code = 503
+        mock_weather_get.return_value = fail_resp
+
+        client = Client()
+        dep_dt = (datetime.now(timezone.utc) + timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        resp = client.post(
+            "/api/heatmap",
+            data={
+                "origin": {"lat": 40.0, "lng": -100.0},
+                "destination": {"lat": 40.0, "lng": -98.5},
+                "departure": dep_dt,
+                "load_lb": 35000,
+            },
+            content_type="application/json",
+        )
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["weather_available"] is False
+        assert len(data["warnings"]) >= 1
