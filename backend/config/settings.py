@@ -97,3 +97,7 @@ _raw_cors = os.environ.get(
     "http://localhost:5173,http://127.0.0.1:5173",
 )
 CORS_ALLOWED_ORIGINS = [origin.strip() for origin in _raw_cors.split(",") if origin.strip()]
+
+REST_FRAMEWORK = {
+    "EXCEPTION_HANDLER": "trips.exceptions.custom_exception_handler",
+}
