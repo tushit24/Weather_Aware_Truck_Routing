@@ -17,8 +17,8 @@ This project deploys cleanly as two services:
 | `DEBUG` | Render env | Yes | Set to `False` in production (enables `SECURE_PROXY_SSL_HEADER` and JSON-only DRF renderers). |
 | `ALLOWED_HOSTS` | Render env | Yes | Comma-separated hostnames, e.g. `weather-aware-truck-routing-api.onrender.com` (or `.onrender.com`). |
 | `CORS_ALLOWED_ORIGINS` | Render env | Yes | Exact Vercel origin URL(s), e.g. `https://your-app.vercel.app` (no trailing slash). |
-| `MAPBOX_TOKEN` | Render env | Yes | Mapbox secret/default token used server-side for `/api/geocode` and `/api/analyze`. |
-| `NUM_PROXIES` | Render env | Yes | Verified reverse-proxy hop count for `X-Forwarded-For` throttling (start with `0`, then verify on Render per Section 4). |
+| `MAPBOX_TOKEN` | Render env | Yes | Public or server Mapbox token (`pk.*`) used server-side for `/api/geocode` and `/api/analyze`. Must **not** have browser URL restrictions. |
+| `NUM_PROXIES` | Render env | Yes | Verified reverse-proxy hop count for `X-Forwarded-For` throttling (start with `0`, then verify on Render per Section 3). |
 | `THROTTLE_RATE_GEOCODE` | Render env | No | Default `120/min`. |
 | `THROTTLE_RATE_ANALYZE` | Render env | No | Default `20/min`. |
 | `THROTTLE_RATE_HEATMAP` | Render env | No | Default `20/min`. |
@@ -30,7 +30,7 @@ This project deploys cleanly as two services:
 | Variable | Where Set | Required | Notes |
 | :--- | :--- | :--- | :--- |
 | `VITE_API_BASE_URL` | Vercel env | Yes | Public Render backend URL, e.g. `https://weather-aware-truck-routing-api.onrender.com` (no trailing slash). |
-| `VITE_MAPBOX_TOKEN` | Vercel env | Yes | Public Mapbox token (`pk.*`) scoped with URL restrictions to your Vercel origin. |
+| `VITE_MAPBOX_TOKEN` | Vercel env | Yes | Public Mapbox token (`pk.*`). Can reuse your single default token (left unrestricted) or use a second URL-restricted token. |
 
 ---
 
@@ -62,7 +62,9 @@ Follow this exact sequence so CORS and Mapbox token restrictions match live URLs
 
 ### Step C — Lock Down CORS & Mapbox URL Restrictions, Then Redeploy Backend
 1. In Render **Environment**, set `CORS_ALLOWED_ORIGINS=https://<your-app>.vercel.app` (comma-separated if adding a custom domain or preview URL).
-2. In your **Mapbox Account → Access Tokens**, edit your frontend public token (`VITE_MAPBOX_TOKEN`) and restrict allowed URLs to `https://<your-app>.vercel.app/*` (plus `http://localhost:5173/*` if shared for local testing; ideally keep separate dev/prod tokens).
+2. **Mapbox URL restrictions**:
+   - **If you have 2 separate Mapbox tokens**: keep `MAPBOX_TOKEN` (Render) unrestricted for server-to-server requests, and restrict `VITE_MAPBOX_TOKEN` (Vercel) in **Mapbox Account → Access Tokens** to `https://<your-app>.vercel.app/*` (plus `http://localhost:5173/*` if shared for local testing).
+   - **If you are using the single free default Mapbox token** for both `MAPBOX_TOKEN` and `VITE_MAPBOX_TOKEN`: **leave URL restrictions empty/unrestricted**. Adding a browser URL restriction to that shared token will block server-to-server Geocoding/Directions requests from Render (since Python `requests` calls do not send a browser `Referer` header).
 3. **Redeploy the Render backend** so updated `CORS_ALLOWED_ORIGINS` takes effect.
 
 ---
