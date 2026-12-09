@@ -241,3 +241,79 @@ def geometry_overlap_ratio(
         1 for pb in pts_b if _has_point_within(pb, pts_a, tolerance_miles, lat_deg_tol, lng_deg_tol)
     )
     return max(matches_a / len(pts_a), matches_b / len(pts_b))
+
+
+def _perpendicular_distance_miles(point: Coord, start: Coord, end: Coord) -> float:
+    mid_lat_rad = math.radians((start[1] + end[1]) / 2.0)
+    kx = 69.172 * math.cos(mid_lat_rad)
+    ky = 69.0
+
+    ax, ay = start[0] * kx, start[1] * ky
+    bx, by = end[0] * kx, end[1] * ky
+    px, py = point[0] * kx, point[1] * ky
+
+    dx, dy = bx - ax, by - ay
+    len_sq = dx * dx + dy * dy
+    if len_sq <= 0.0:
+        return math.hypot(px - ax, py - ay)
+
+    t = max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / len_sq))
+    proj_x = ax + t * dx
+    proj_y = ay + t * dy
+    return math.hypot(px - proj_x, py - proj_y)
+
+
+def _rdp_indices(coords: Sequence[Coord], tolerance_miles: float) -> list[int]:
+    n = len(coords)
+    keep = [False] * n
+    keep[0] = True
+    keep[-1] = True
+
+    stack: list[tuple[int, int]] = [(0, n - 1)]
+    while stack:
+        start_idx, end_idx = stack.pop()
+        if end_idx - start_idx <= 1:
+            continue
+
+        start_pt = coords[start_idx]
+        end_pt = coords[end_idx]
+        max_dist = -1.0
+        max_idx = -1
+        for i in range(start_idx + 1, end_idx):
+            dist = _perpendicular_distance_miles(coords[i], start_pt, end_pt)
+            if dist > max_dist:
+                max_dist = dist
+                max_idx = i
+
+        if max_dist > tolerance_miles and max_idx != -1:
+            keep[max_idx] = True
+            stack.append((start_idx, max_idx))
+            stack.append((max_idx, end_idx))
+
+    return [i for i, flag in enumerate(keep) if flag]
+
+
+def simplify_rdp(
+    coords: Sequence[Coord],
+    tolerance_miles: float = 0.1,
+    max_points: int = 1500,
+) -> list[list[float]]:
+    """Simplify a [lng, lat] polyline using Ramer-Douglas-Peucker in miles."""
+    if not coords:
+        return []
+    if len(coords) <= 2:
+        return [[float(pt[0]), float(pt[1])] for pt in coords]
+    if tolerance_miles <= 0.0:
+        raise ValueError(f"tolerance_miles must be positive, got {tolerance_miles}")
+    if max_points < 2:
+        raise ValueError(f"max_points must be at least 2, got {max_points}")
+
+    tol = float(tolerance_miles)
+    indices = _rdp_indices(coords, tol)
+    for _ in range(24):
+        if len(indices) <= max_points:
+            break
+        tol *= 2.0
+        indices = _rdp_indices(coords, tol)
+
+    return [[float(coords[i][0]), float(coords[i][1])] for i in indices]

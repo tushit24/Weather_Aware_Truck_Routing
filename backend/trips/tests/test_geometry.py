@@ -12,6 +12,7 @@ from trips.services.geometry import (
     interpolate_point_at_distance,
     perpendicular_offset,
     resample_every_n_miles,
+    simplify_rdp,
 )
 
 CHICAGO = [-87.6298, 41.8781]
@@ -140,3 +141,26 @@ class TestPerpendicularOffsetAndOverlap:
         assert geometry_overlap_ratio(base, base) == 1.0
         assert geometry_overlap_ratio(base, nearly_identical) > 0.90
         assert geometry_overlap_ratio(base, divergent) < 0.50
+
+
+class TestSimplifyRDP:
+    def test_removes_collinear_points_and_preserves_bend(self):
+        # Straight line with intermediate collinear points, plus one 5-mile bend
+        collinear = [[-90.0 + i * 0.1, 40.0] for i in range(11)]
+        simplified = simplify_rdp(collinear, tolerance_miles=0.1)
+        assert simplified == [collinear[0], collinear[-1]]
+
+        bent = [[-90.0, 40.0], [-89.5, 40.0], [-89.5, 40.15], [-89.0, 40.0]]
+        simplified_bent = simplify_rdp(bent, tolerance_miles=0.1)
+        assert len(simplified_bent) == 4
+
+    def test_enforces_max_points_cap(self):
+        # Dense zigzag polyline of 200 points
+        zigzag = [
+            [-90.0 + i * 0.05, 40.0 + (0.02 if i % 2 else -0.02)]
+            for i in range(200)
+        ]
+        simplified = simplify_rdp(zigzag, tolerance_miles=0.01, max_points=30)
+        assert len(simplified) <= 30
+        assert simplified[0] == zigzag[0]
+        assert simplified[-1] == zigzag[-1]

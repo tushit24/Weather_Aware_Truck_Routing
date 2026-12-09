@@ -101,3 +101,12 @@ CORS_ALLOWED_ORIGINS = [origin.strip() for origin in _raw_cors.split(",") if ori
 REST_FRAMEWORK = {
     "EXCEPTION_HANDLER": "trips.exceptions.custom_exception_handler",
 }
+
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+        "OPTIONS": {
+            "MAX_ENTRIES": 100000,
+        },
+    }
+}
