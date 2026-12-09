@@ -229,6 +229,15 @@ export function App() {
         Date.parse(submittedDepartureIso),
     ) > 1000;
 
+  const allRoutesNoTravel =
+    Boolean(analysisResult?.weather_available) &&
+    (analysisResult?.routes.length ?? 0) > 0 &&
+    Boolean(
+      analysisResult?.routes.every(
+        (route) => (route.summary_stats?.no_travel_miles ?? 0) > 0,
+      ),
+    );
+
   return (
     <div className="flex min-h-screen flex-col bg-slate-950 text-slate-100 lg:h-screen lg:flex-row lg:overflow-hidden">
       {/* Left Sidebar: Form & Route Results */}
@@ -291,8 +300,47 @@ export function App() {
             </div>
           ) : null}
 
-          {analysisResult ? (
+          {analyzeMutation.isPending ? (
+            <section
+              aria-busy="true"
+              aria-label="Analyzing routes"
+              className="space-y-2.5 border-t border-slate-800 pt-4"
+            >
+              {[1, 2, 3].map((idx) => (
+                <div
+                  key={idx}
+                  className="motion-safe:animate-pulse rounded-xl border border-slate-800 bg-slate-900/70 p-3.5"
+                >
+                  <div className="flex items-center justify-between">
+                    <div className="h-3.5 w-44 rounded bg-slate-800" />
+                    <div className="h-4 w-20 rounded bg-slate-800" />
+                  </div>
+                  <div className="mt-2 h-2.5 w-32 rounded bg-slate-800/80" />
+                  <div className="mt-3 grid grid-cols-4 gap-1.5">
+                    {[0, 1, 2, 3].map((col) => (
+                      <div key={col} className="h-9 rounded bg-slate-950/80" />
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </section>
+          ) : analysisResult ? (
             <section className="space-y-3 border-t border-slate-800 pt-4">
+              {allRoutesNoTravel ? (
+                <div
+                  role="alert"
+                  className="rounded-lg border-2 border-rose-500/70 bg-rose-950/75 p-3 text-xs text-rose-100 shadow-sm"
+                >
+                  <div className="font-bold uppercase tracking-wider text-rose-300">
+                    Do not travel — consider delaying departure
+                  </div>
+                  <p className="mt-1 leading-relaxed text-rose-100/90">
+                    Every route currently crosses No Travel weather conditions.
+                    Try shifting departure to a later hour once severe weather clears.
+                  </p>
+                </div>
+              ) : null}
+
               <div className="rounded-lg border border-emerald-500/30 bg-emerald-950/30 p-3">
                 <div className="text-[11px] font-semibold uppercase tracking-wider text-emerald-400">
                   Why Recommended Route Won
@@ -322,7 +370,7 @@ export function App() {
       </aside>
 
       {/* Right Pane: Interactive Mapbox GL JS Map + Isolated Heatmap Slider */}
-      <main className="relative flex min-h-[420px] flex-1 lg:min-h-0">
+      <main className="relative flex min-h-[62vh] flex-1 lg:min-h-0">
         <Suspense
           fallback={
             <div className="flex h-full w-full items-center justify-center bg-slate-950 text-xs text-slate-400">

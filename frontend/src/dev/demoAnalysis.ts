@@ -11,12 +11,12 @@ export const DEMO_ANALYSIS: AnalyzeResponse = {
   warnings: ['Demo mode active (?demo=1): displaying synthetic multi-risk corridor data.'],
   recommended_route_id: 'route-2',
   recommendation_reason:
-    'Recommended route-2 (via I-88 W, I-80) because it minimizes No Travel exposure (0.0 vs 200.0 mi on route-1 (via I-80, I-76 W)).',
+    'Recommended Route 2 (via I-88 W, I-80) because it minimizes No Travel exposure (0.0 vs 200.0 mi on Route 1 (via I-80, I-76 W)).',
   routes: [
     {
       id: 'route-1',
       summary: 'I-80, I-76 W',
-      label: 'Fastest · via I-80, I-76 W',
+      label: 'Route 1 (via I-80, I-76 W · Fastest)',
       geometry: [
         [-87.6298, 41.8781],
         [-90.5787, 41.5236],
@@ -115,7 +115,7 @@ export const DEMO_ANALYSIS: AnalyzeResponse = {
     {
       id: 'route-2',
       summary: 'I-88 W, I-80',
-      label: 'via I-88 W, I-80 (+28 mi, +1h 10m)',
+      label: 'Route 2 (via I-88 W, I-80 · +28 mi, +1h 10m)',
       geometry: [
         [-87.6298, 41.8781],
         [-89.9, 41.85],
@@ -197,7 +197,7 @@ export const DEMO_ANALYSIS: AnalyzeResponse = {
     {
       id: 'route-3',
       summary: 'I-55 S, I-70 W',
-      label: 'via I-55 S, I-70 W (+95 mi, +2h 15m)',
+      label: 'Route 3 (via I-55 S, I-70 W · +95 mi, +2h 15m)',
       geometry: [
         [-87.6298, 41.8781],
         [-89.6501, 39.7817],

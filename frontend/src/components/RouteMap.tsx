@@ -9,7 +9,11 @@ import Map, {
 } from 'react-map-gl/mapbox';
 import 'mapbox-gl/dist/mapbox-gl.css';
 import type { AnalyzeResponse, AnalyzeRoute, RiskLevel } from '../api/client';
-import { getRouteColor, RISK_VISUALS } from '../utils/risk';
+import {
+  formatRouteDisplayName,
+  getRouteColor,
+  RISK_VISUALS,
+} from '../utils/risk';
 import { formatCheckpointEtaLocal } from '../utils/timezone';
 
 const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN || '';
@@ -188,11 +192,14 @@ export const RouteMap = memo(function RouteMap({
 
     lastFitKeyRef.current = analysisFitKey;
     const isDesktop = typeof window !== 'undefined' && window.innerWidth >= 1024;
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     mapRef.current?.fitBounds(bounds, {
       padding: isDesktop
         ? { top: 120, bottom: 112, left: 56, right: 56 }
-        : { top: 110, bottom: 96, left: 32, right: 32 },
-      duration: 650,
+        : { top: 132, bottom: 92, left: 24, right: 24 },
+      duration: prefersReducedMotion ? 0 : 650,
     });
   }, [mapLoaded, analysisFitKey, routes, mapRef]);
 
@@ -369,7 +376,7 @@ export const RouteMap = memo(function RouteMap({
             anchor="bottom"
             closeOnClick={false}
             onClose={() => setActivePopup(null)}
-            maxWidth="300px"
+            maxWidth="min(300px, calc(100vw - 2rem))"
           >
             <div className="space-y-1.5 text-xs text-slate-900">
               <div className="flex items-center justify-between gap-2 border-b border-slate-200 pb-1">
@@ -446,7 +453,7 @@ export const RouteMap = memo(function RouteMap({
       </Map>
 
       {/* Legend */}
-      <div className="pointer-events-auto absolute bottom-3 left-3 z-10 max-w-[calc(100%-1.5rem)] rounded-lg border border-slate-700/80 bg-slate-950/90 px-3 py-2 text-[11px] text-slate-200 shadow-lg backdrop-blur">
+      <div className="pointer-events-auto absolute bottom-3 left-3 z-10 max-w-[calc(100%-1.5rem)] rounded-lg border border-slate-700/80 bg-slate-950/90 px-2.5 py-1.5 text-[10px] text-slate-200 shadow-lg backdrop-blur sm:px-3 sm:py-2 sm:text-[11px]">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <span className="font-semibold uppercase tracking-wider text-slate-400 text-[10px]">
             Checkpoints:
@@ -489,7 +496,7 @@ export const RouteMap = memo(function RouteMap({
                   }}
                 />
                 <span>
-                  {r.id}
+                  {formatRouteDisplayName(r.id, idx)}
                   {r.id === recommendedId ? ' (Recommended)' : ''}
                 </span>
               </button>

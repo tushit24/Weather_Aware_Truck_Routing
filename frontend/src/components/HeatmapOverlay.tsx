@@ -421,7 +421,7 @@ export const HeatmapOverlay = memo(function HeatmapOverlay({
     <div className="pointer-events-none absolute inset-x-3 top-3 z-20 flex flex-col items-start gap-2">
       {isLoading ? (
         <div className="pointer-events-auto inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-950/90 px-3 py-1.5 text-xs text-slate-200 shadow-lg backdrop-blur">
-          <span className="h-2 w-2 animate-pulse rounded-full bg-sky-400" />
+          <span className="h-2 w-2 motion-safe:animate-pulse rounded-full bg-sky-400" />
           Loading 0–48h weather heatmap...
         </div>
       ) : null}
@@ -440,7 +440,7 @@ export const HeatmapOverlay = memo(function HeatmapOverlay({
       ) : null}
 
       {heatmap ? (
-        <div className="pointer-events-auto w-full max-w-2xl rounded-xl border border-slate-700/80 bg-slate-950/90 p-3 text-xs text-slate-200 shadow-xl backdrop-blur">
+        <div className="pointer-events-auto w-full max-w-2xl rounded-xl border border-slate-700/80 bg-slate-950/90 p-2.5 text-xs text-slate-200 shadow-xl backdrop-blur sm:p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <span
@@ -568,7 +568,7 @@ export const HeatmapOverlay = memo(function HeatmapOverlay({
                     scheduleHourUpdate(next);
                   }
                 }}
-                className="h-2 w-full cursor-pointer accent-sky-400"
+                className="h-7 w-full cursor-pointer touch-pan-x accent-sky-400 sm:h-5"
               />
 
               <span className="shrink-0 text-[11px] text-slate-400">

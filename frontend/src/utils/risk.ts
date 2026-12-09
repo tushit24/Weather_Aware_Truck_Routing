@@ -57,3 +57,8 @@ export const ROUTE_COLORS = ['#38bdf8', '#a78bfa', '#2dd4bf'] as const;
 export function getRouteColor(index: number): string {
   return ROUTE_COLORS[index % ROUTE_COLORS.length];
 }
+
+export function formatRouteDisplayName(routeId: string, index: number): string {
+  const match = /^route-(\d+)$/i.exec(routeId.trim());
+  return match ? `Route ${match[1]}` : `Route ${index + 1}`;
+}
