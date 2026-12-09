@@ -1,10 +1,11 @@
 """Corridor grid generation and 49-hour weather-risk heatmap service."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 import gzip
 import json
 from typing import Any, Sequence
 
+from django.conf import settings
 from django.core.cache import cache
 
 from .analyze import (
@@ -15,20 +16,12 @@ from .analyze import (
     cache_route_set,
     get_cached_route_set,
 )
-from .errors import InvalidInputError, NotFoundError
+from .errors import InvalidInputError
 from .geocoding import Place
 from .geometry import haversine, perpendicular_offset, resample_every_n_miles
 from .risk import assess_checkpoint
 from .routing import RouteOption, RouteSearchResult, get_routes
 from .weather import fetch_weather_batch, get_cached_weather_at
-
-HEATMAP_HOURS = 49
-GRID_STEP_MILES = 25.0
-LATERAL_OFFSET_MILES = 15.0
-DEDUPE_MILES = 8.0
-MAX_GRID_POINTS = 200
-MAX_GZIP_BYTES = 150 * 1024
-HEATMAP_CACHE_TTL_SECONDS = 1800
 
 TIMING_NOTE = (
     "Hour 0 is the effective departure floored to the UTC hour; frame h covers "
@@ -65,10 +58,10 @@ def _dedupe_points_min_spacing(
 def build_corridor_grid(
     routes: Sequence[RouteOption],
     *,
-    step_miles: float = GRID_STEP_MILES,
-    lateral_offset_miles: float = LATERAL_OFFSET_MILES,
-    dedupe_miles: float = DEDUPE_MILES,
-    max_points: int = MAX_GRID_POINTS,
+    step_miles: float | None = None,
+    lateral_offset_miles: float | None = None,
+    dedupe_miles: float | None = None,
+    max_points: int | None = None,
 ) -> list[Place]:
     """Build a stable, deduplicated corridor grid around all route options.
 
@@ -76,12 +69,27 @@ def build_corridor_grid(
     lateral offsets, deduplicates points closer than ~8 miles, and widens the
     spacing smoothly if needed so total points stay <= ``max_points``.
     """
+    step = float(
+        step_miles if step_miles is not None else getattr(settings, "HEATMAP_GRID_STEP_MILES", 25.0)
+    )
+    lat_offset = float(
+        lateral_offset_miles
+        if lateral_offset_miles is not None
+        else getattr(settings, "HEATMAP_LATERAL_OFFSET_MILES", 15.0)
+    )
+    min_dedupe = float(
+        dedupe_miles if dedupe_miles is not None else getattr(settings, "HEATMAP_DEDUPE_MILES", 8.0)
+    )
+    point_cap = int(
+        max_points if max_points is not None else getattr(settings, "HEATMAP_MAX_POINTS", 200)
+    )
+
     candidates: list[list[float]] = []
 
     for route in routes:
         if not route.geometry:
             continue
-        samples = resample_every_n_miles(route.geometry, step_miles)
+        samples = resample_every_n_miles(route.geometry, step)
         pts = [s.point for s in samples]
         for idx, pt in enumerate(pts):
             candidates.append(pt)
@@ -90,50 +98,63 @@ def build_corridor_grid(
                 next_pt = pts[min(len(pts) - 1, idx + 1)]
                 if prev_pt != next_pt:
                     candidates.append(
-                        perpendicular_offset(
-                            prev_pt, next_pt, -lateral_offset_miles, base_point=pt
-                        )
+                        perpendicular_offset(prev_pt, next_pt, -lat_offset, base_point=pt)
                     )
                     candidates.append(
-                        perpendicular_offset(
-                            prev_pt, next_pt, lateral_offset_miles, base_point=pt
-                        )
+                        perpendicular_offset(prev_pt, next_pt, lat_offset, base_point=pt)
                     )
 
-    cur_dedupe = float(dedupe_miles)
+    cur_dedupe = min_dedupe
     kept = _dedupe_points_min_spacing(candidates, cur_dedupe)
     for _ in range(12):
-        if len(kept) <= max_points:
+        if len(kept) <= point_cap:
             break
         cur_dedupe *= 1.25
         kept = _dedupe_points_min_spacing(candidates, cur_dedupe)
 
-    if len(kept) > max_points:
-        step = (len(kept) - 1) / (max_points - 1)
-        kept = [kept[round(i * step)] for i in range(max_points)]
+    if len(kept) > point_cap:
+        stride = (len(kept) - 1) / (point_cap - 1)
+        kept = [kept[round(i * stride)] for i in range(point_cap)]
 
     return [Place(lat=pt[1], lng=pt[0]) for pt in kept]
 
 
+def _has_usable_location(value: Any) -> bool:
+    if isinstance(value, Place):
+        return True
+    if isinstance(value, str):
+        return bool(value.strip())
+    if isinstance(value, dict):
+        return "lat" in value and "lng" in value
+    return False
+
+
 def _resolve_routes_for_heatmap(
     payload: dict[str, Any],
-) -> tuple[RouteSearchResult, str]:
+) -> tuple[RouteSearchResult, str, list[str]]:
     raw_route_set_id = str(payload.get("route_set_id") or "").strip()
-    has_od = payload.get("origin") is not None and payload.get("destination") is not None
+    has_od = _has_usable_location(payload.get("origin")) and _has_usable_location(
+        payload.get("destination")
+    )
 
+    extra_warnings: list[str] = []
     if raw_route_set_id:
         cached = get_cached_route_set(raw_route_set_id)
         if cached is not None:
-            return cached, raw_route_set_id
-        if not has_od:
-            raise NotFoundError(
-                "Cached route_set_id was not found or expired; provide origin and destination.",
-                code="route_set_not_found",
+            return cached, raw_route_set_id, extra_warnings
+        if has_od:
+            extra_warnings.append(
+                "Cached route_set_id was missing or expired; re-computed routes from origin and destination."
+            )
+        else:
+            raise InvalidInputError(
+                "Cached route_set_id was missing or expired; provide origin and destination.",
+                code="missing_or_expired_route_set",
             )
 
     if not has_od:
         raise InvalidInputError(
-            "Provide either a cached 'route_set_id' or both 'origin' and 'destination'.",
+            "Provide either a valid cached 'route_set_id' or both 'origin' and 'destination'.",
             code="missing_location",
         )
 
@@ -141,7 +162,7 @@ def _resolve_routes_for_heatmap(
     destination = _parse_location(payload.get("destination"), "destination")
     route_result = get_routes(origin, destination)
     route_set_id = cache_route_set(origin, destination, route_result)
-    return route_result, route_set_id
+    return route_result, route_set_id, extra_warnings
 
 
 def _heatmap_cache_key(route_set_id: str, start_ts: int, load_lb: float) -> str:
@@ -156,9 +177,13 @@ def generate_heatmap(
     if not isinstance(payload, dict):
         raise InvalidInputError("Request payload must be a JSON object.", code="invalid_payload")
 
+    hours_count = int(getattr(settings, "HEATMAP_HOURS", 49))
+    max_gzip_bytes = int(getattr(settings, "HEATMAP_MAX_GZIP_BYTES", 150 * 1024))
+    cache_ttl = int(getattr(settings, "HEATMAP_CACHE_TTL_SECONDS", 1800))
+
     effective_departure = _parse_departure(payload.get("departure"), now_utc=now_utc)
     load_lb = _parse_load_lb(payload.get("load_lb"))
-    route_result, route_set_id = _resolve_routes_for_heatmap(payload)
+    route_result, route_set_id, resolution_warnings = _resolve_routes_for_heatmap(payload)
 
     # Hour 0 = effective departure floored to the UTC hour
     start_dt = effective_departure.replace(minute=0, second=0, microsecond=0)
@@ -167,10 +192,16 @@ def generate_heatmap(
     cache_key = _heatmap_cache_key(route_set_id, start_ts, load_lb)
     cached_payload = cache.get(cache_key)
     if cached_payload is not None:
+        if resolution_warnings:
+            merged_warnings = list(cached_payload.get("warnings") or [])
+            for w in resolution_warnings:
+                if w not in merged_warnings:
+                    merged_warnings.append(w)
+            return {**cached_payload, "warnings": merged_warnings}
         return cached_payload
 
     grid_points = build_corridor_grid(route_result.routes)
-    frame_times = [start_dt + timedelta(hours=h) for h in range(HEATMAP_HOURS)]
+    frame_times = [start_dt + timedelta(hours=h) for h in range(hours_count)]
 
     points_with_etas = [
         (pt, frame_time)
@@ -221,17 +252,17 @@ def generate_heatmap(
         rain_frames.append(rain_levels)
         snow_frames.append(snow_levels)
 
-    warnings = list(route_result.warnings)
+    base_warnings = list(route_result.warnings)
     for w in weather_warnings:
         msg = f"Partial weather failure: {w}"
-        if msg not in warnings:
-            warnings.append(msg)
+        if msg not in base_warnings:
+            base_warnings.append(msg)
     if clamped_to_horizon:
-        warnings.append(
+        base_warnings.append(
             "One or more heatmap hours extended beyond the forecast horizon and used the latest available forecast hour."
         )
 
-    total_cells = len(grid_points) * HEATMAP_HOURS
+    total_cells = len(grid_points) * hours_count
     weather_available = total_cells > 0 and missing_cells < total_cells
 
     response_payload: dict[str, Any] = {
@@ -239,7 +270,7 @@ def generate_heatmap(
         "start_time": _format_iso_utc(start_dt),
         "effective_departure": _format_iso_utc(effective_departure),
         "timing_note": TIMING_NOTE,
-        "hours": HEATMAP_HOURS,
+        "hours": hours_count,
         "point_count": len(grid_points),
         "points": [[round(pt.lat, 4), round(pt.lng, 4)] for pt in grid_points],
         "frames": frames,
@@ -248,17 +279,22 @@ def generate_heatmap(
             "rain": rain_frames,
             "snow": snow_frames,
         },
-        "warnings": warnings,
+        "warnings": base_warnings,
         "weather_available": weather_available,
     }
 
     gzipped_bytes = len(
         gzip.compress(json.dumps(response_payload, separators=(",", ":")).encode("utf-8"))
     )
-    if gzipped_bytes > MAX_GZIP_BYTES:
+    if gzipped_bytes > max_gzip_bytes:
         response_payload.pop("condition_frames", None)
 
     if not weather_warnings and missing_cells == 0:
-        cache.set(cache_key, response_payload, timeout=HEATMAP_CACHE_TTL_SECONDS)
+        cache.set(cache_key, response_payload, timeout=cache_ttl)
 
+    if resolution_warnings:
+        return {
+            **response_payload,
+            "warnings": [*base_warnings, *resolution_warnings],
+        }
     return response_payload

@@ -240,3 +240,53 @@ class TestHeatmapEndpoint:
         )
         assert resp.status_code == 400
         assert resp.json()["error"]["code"] == "invalid_departure"
+
+    @patch("trips.services.weather._session.get")
+    @patch("trips.services.heatmap.get_routes")
+    def test_unknown_route_set_id_falls_back_to_origin_destination_with_warning(
+        self,
+        mock_get_routes,
+        mock_weather_get,
+    ):
+        r1 = _build_long_route("route-1", "I-80", 0.0, length_deg=1.5)
+        mock_get_routes.return_value = RouteSearchResult(routes=[r1], warnings=[])
+
+        dep_dt = (datetime.now(timezone.utc) + timedelta(hours=2)).replace(minute=0, second=0, microsecond=0)
+        start_ts = int(dep_dt.timestamp())
+        mock_weather_get.side_effect = lambda url, params, timeout: _mock_open_meteo_response(
+            params["latitude"], params["longitude"], start_ts, wind=10.0
+        )
+
+        client = Client()
+        resp = client.post(
+            "/api/heatmap",
+            data={
+                "route_set_id": "expired-nonexistent-id",
+                "origin": {"lat": 40.0, "lng": -100.0},
+                "destination": {"lat": 40.0, "lng": -98.5},
+                "departure": dep_dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "load_lb": 30000,
+            },
+            content_type="application/json",
+        )
+
+        assert resp.status_code == 200
+        mock_get_routes.assert_called_once()
+        data = resp.json()
+        assert data["hours"] == 49
+        assert any("expired" in w.lower() or "re-computed" in w.lower() for w in data["warnings"])
+
+    def test_unknown_route_set_id_without_origin_destination_returns_400(self):
+        client = Client()
+        dep_dt = (datetime.now(timezone.utc) + timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        resp = client.post(
+            "/api/heatmap",
+            data={
+                "route_set_id": "expired-nonexistent-id",
+                "departure": dep_dt,
+                "load_lb": 30000,
+            },
+            content_type="application/json",
+        )
+        assert resp.status_code == 400
+        assert resp.json()["error"]["code"] == "missing_or_expired_route_set"
