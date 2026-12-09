@@ -1,0 +1,17 @@
+# Python 3.13.13
+asgiref==3.13.0
+colorama==0.4.6
+Django==6.1.4
+django-cors-headers==4.9.0
+djangorestframework==3.18.3
+gunicorn==27.0.1
+iniconfig==2.3.1
+packaging==26.4
+pluggy==1.7.0
+Pygments==2.21.0
+pytest==9.2.0
+pytest-django==4.14.0
+python-dotenv==1.2.4
+sqlparse==0.6.1
+tzdata==2026.6
+whitenoise==6.12.0

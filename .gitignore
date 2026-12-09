@@ -1,0 +1,25 @@
+# Environment
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+*.egg-info/
+
+# Django
+db.sqlite3
+staticfiles/
+
+# Frontend / Node
+node_modules/
+dist/
+
+# OS / Logs
+.DS_Store
+*.log
