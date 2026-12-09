@@ -2,7 +2,8 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+import logging
 import math
 from typing import Sequence
 
@@ -12,6 +13,8 @@ import requests
 from .errors import InvalidInputError, UpstreamAPIError
 from .geocoding import Place
 from .http import create_retry_session
+
+logger = logging.getLogger(__name__)
 
 OPEN_METEO_URL = "https://api.open-meteo.com/v1/forecast"
 WEATHER_TIMEOUT_SECONDS = 15.0
@@ -64,11 +67,25 @@ def _bracketing_hours(eta: datetime) -> tuple[int, int, float, float]:
     return floor_hour, ceil_hour, alpha, eta_ts
 
 
+def _compute_date_window(all_hours: Sequence[int]) -> tuple[str, str]:
+    now_date = datetime.now(timezone.utc).date()
+    min_allowed = now_date - timedelta(days=1)
+    max_allowed = now_date + timedelta(days=OPEN_METEO_FORECAST_DAYS - 1)
+
+    req_start = datetime.fromtimestamp(min(all_hours), tz=timezone.utc).date()
+    req_end = datetime.fromtimestamp(max(all_hours), tz=timezone.utc).date()
+
+    start_date = max(min_allowed, min(req_start, max_allowed))
+    end_date = max(start_date, min(req_end, max_allowed))
+    return start_date.strftime("%Y-%m-%d"), end_date.strftime("%Y-%m-%d")
+
+
 def _fetch_open_meteo_chunk(
     coords: Sequence[tuple[float, float]],
     target_hours_by_coord: dict[tuple[float, float], set[int]] | None = None,
+    date_window: tuple[str, str] | None = None,
 ) -> None:
-    params = {
+    params: dict[str, object] = {
         "latitude": ",".join(f"{lat:.2f}" for lat, _ in coords),
         "longitude": ",".join(f"{lng:.2f}" for _, lng in coords),
         "hourly": "wind_speed_10m,rain,showers,snowfall",
@@ -76,8 +93,12 @@ def _fetch_open_meteo_chunk(
         "precipitation_unit": "inch",
         "timeformat": "unixtime",
         "timezone": "UTC",
-        "forecast_days": OPEN_METEO_FORECAST_DAYS,
     }
+    if date_window is not None:
+        params["start_date"] = date_window[0]
+        params["end_date"] = date_window[1]
+    else:
+        params["forecast_days"] = OPEN_METEO_FORECAST_DAYS
 
     try:
         response = _session.get(
@@ -86,12 +107,18 @@ def _fetch_open_meteo_chunk(
             timeout=WEATHER_TIMEOUT_SECONDS,
         )
     except requests.Timeout:
+        logger.warning("Open-Meteo weather request timed out (coords=%d)", len(coords))
         raise UpstreamAPIError(
             "Open-Meteo weather request timed out.",
             code="weather_timeout",
             status_code=504,
         ) from None
     except requests.RequestException as exc:
+        logger.warning(
+            "Open-Meteo weather request failed (%s, coords=%d)",
+            type(exc).__name__,
+            len(coords),
+        )
         raise UpstreamAPIError(
             f"Open-Meteo weather request failed ({type(exc).__name__}).",
             code="weather_failed",
@@ -99,10 +126,15 @@ def _fetch_open_meteo_chunk(
         ) from None
 
     if response.status_code != 200:
+        logger.warning(
+            "Open-Meteo returned HTTP %s (coords=%d)",
+            response.status_code,
+            len(coords),
+        )
         raise UpstreamAPIError(
             f"Open-Meteo returned HTTP {response.status_code}.",
-            code="weather_http_error",
-            status_code=502,
+            code="weather_rate_limited" if response.status_code == 429 else "weather_http_error",
+            status_code=429 if response.status_code == 429 else 502,
         )
 
     try:
@@ -168,10 +200,18 @@ def _fetch_open_meteo_chunk(
         ) from None
 
 
-def fetch_weather_batch(points_with_etas: Sequence[tuple[Place, datetime]]) -> None:
-    """Batch-fetch and cache hourly Open-Meteo data for all (Place, ETA) pairs."""
+def fetch_weather_batch(
+    points_with_etas: Sequence[tuple[Place, datetime]],
+    *,
+    resilient: bool = False,
+) -> list[str]:
+    """Batch-fetch and cache hourly Open-Meteo data for all (Place, ETA) pairs.
+
+    When ``resilient=True``, failed chunks are logged and returned as warnings
+    while successful and cached chunks remain available.
+    """
     if not points_with_etas:
-        return
+        return []
 
     needed_hours_by_coord: dict[tuple[float, float], set[int]] = {}
     for place, eta in points_with_etas:
@@ -193,6 +233,7 @@ def fetch_weather_batch(points_with_etas: Sequence[tuple[Place, datetime]]) -> N
     cached = cache.get_many([*all_keys, *last_keys])
 
     missing_coords: list[tuple[float, float]] = []
+    missing_hours: list[int] = []
     for (lat_r, lng_r), hours in needed_hours_by_coord.items():
         if all(_cache_key(lat_r, lng_r, h) in cached for h in hours):
             continue
@@ -200,25 +241,75 @@ def fetch_weather_batch(points_with_etas: Sequence[tuple[Place, datetime]]) -> N
         if last_entry is not None and max(hours) > last_entry[0]:
             continue
         missing_coords.append((lat_r, lng_r))
+        missing_hours.extend(hours)
 
     if not missing_coords:
-        return
+        return []
 
+    date_window = _compute_date_window(missing_hours)
     chunks = [
         missing_coords[i : i + OPEN_METEO_BATCH_SIZE]
         for i in range(0, len(missing_coords), OPEN_METEO_BATCH_SIZE)
     ]
+
+    warnings: list[str] = []
     if len(chunks) == 1:
-        _fetch_open_meteo_chunk(chunks[0], needed_hours_by_coord)
-        return
+        try:
+            _fetch_open_meteo_chunk(chunks[0], needed_hours_by_coord, date_window)
+        except UpstreamAPIError as exc:
+            if not resilient:
+                raise
+            warnings.append(exc.message)
+        return warnings
 
     with ThreadPoolExecutor(max_workers=min(8, len(chunks))) as executor:
         futures = [
-            executor.submit(_fetch_open_meteo_chunk, chunk, needed_hours_by_coord)
+            executor.submit(
+                _fetch_open_meteo_chunk, chunk, needed_hours_by_coord, date_window
+            )
             for chunk in chunks
         ]
         for future in futures:
-            future.result()
+            try:
+                future.result()
+            except UpstreamAPIError as exc:
+                if not resilient:
+                    raise
+                if exc.message not in warnings:
+                    warnings.append(exc.message)
+    return warnings
+
+
+def get_cached_weather_at(
+    point: Place,
+    eta: datetime,
+) -> tuple[HourlyWeather | None, bool]:
+    """Read weather from cache only (no network calls) with horizon clamping."""
+    lat_r, lng_r = _round_coord(point)
+    floor_h, ceil_h, alpha, eta_ts = _bracketing_hours(eta)
+
+    key_0 = _cache_key(lat_r, lng_r, floor_h)
+    key_1 = _cache_key(lat_r, lng_r, ceil_h)
+    w0 = cache.get(key_0)
+    w1 = cache.get(key_1) if ceil_h != floor_h else w0
+
+    if w0 is None or w1 is None:
+        last_entry = cache.get(_last_hour_cache_key(lat_r, lng_r))
+        if last_entry is not None and eta_ts > last_entry[0]:
+            return last_entry[1], True
+        return None, False
+
+    if alpha == 0.0 or ceil_h == floor_h:
+        return w0, False
+
+    return (
+        HourlyWeather(
+            wind_mph=w0.wind_mph + alpha * (w1.wind_mph - w0.wind_mph),
+            rain_in_hr=w1.rain_in_hr,
+            snow_in_hr=w1.snow_in_hr,
+        ),
+        False,
+    )
 
 
 def get_weather_with_status(point: Place, eta: datetime) -> tuple[HourlyWeather, bool]:
@@ -232,39 +323,19 @@ def get_weather_with_status(point: Place, eta: datetime) -> tuple[HourlyWeather,
     - If ``eta`` extends past the last available forecast hour, clamps to the
       last available forecast value and returns ``beyond_horizon=True``.
     """
-    lat_r, lng_r = _round_coord(point)
-    floor_h, ceil_h, alpha, eta_ts = _bracketing_hours(eta)
+    weather, beyond = get_cached_weather_at(point, eta)
+    if weather is not None:
+        return weather, beyond
 
-    key_0 = _cache_key(lat_r, lng_r, floor_h)
-    key_1 = _cache_key(lat_r, lng_r, ceil_h)
-    w0 = cache.get(key_0)
-    w1 = cache.get(key_1) if ceil_h != floor_h else w0
+    fetch_weather_batch([(point, eta)])
+    weather, beyond = get_cached_weather_at(point, eta)
+    if weather is not None:
+        return weather, beyond
 
-    if w0 is None or w1 is None:
-        fetch_weather_batch([(point, eta)])
-        w0 = cache.get(key_0)
-        w1 = cache.get(key_1) if ceil_h != floor_h else w0
-
-    if w0 is None or w1 is None:
-        last_entry = cache.get(_last_hour_cache_key(lat_r, lng_r))
-        if last_entry is not None and eta_ts > last_entry[0]:
-            return last_entry[1], True
-        raise UpstreamAPIError(
-            "Weather forecast does not cover the requested checkpoint ETA.",
-            code="weather_horizon_unavailable",
-            status_code=502,
-        )
-
-    if alpha == 0.0 or ceil_h == floor_h:
-        return w0, False
-
-    return (
-        HourlyWeather(
-            wind_mph=w0.wind_mph + alpha * (w1.wind_mph - w0.wind_mph),
-            rain_in_hr=w1.rain_in_hr,
-            snow_in_hr=w1.snow_in_hr,
-        ),
-        False,
+    raise UpstreamAPIError(
+        "Weather forecast does not cover the requested checkpoint ETA.",
+        code="weather_horizon_unavailable",
+        status_code=502,
     )
 
 

@@ -97,6 +97,9 @@ class TestWeatherClient:
         assert kwargs["params"]["precipitation_unit"] == "inch"
         assert kwargs["params"]["timeformat"] == "unixtime"
         assert kwargs["params"]["timezone"] == "UTC"
+        assert "start_date" in kwargs["params"]
+        assert "end_date" in kwargs["params"]
+        assert "forecast_days" not in kwargs["params"]
 
         # Exact hour t0 uses t0 directly
         assert w_exact.wind_mph == pytest.approx(20.0)

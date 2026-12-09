@@ -1,6 +1,6 @@
 from django.urls import path
 
-from .views import analyze, geocode, health
+from .views import analyze, geocode, health, heatmap
 
 urlpatterns = [
     path("health", health, name="health"),
@@ -9,4 +9,6 @@ urlpatterns = [
     path("geocode/", geocode, name="geocode-slash"),
     path("analyze", analyze, name="analyze"),
     path("analyze/", analyze, name="analyze-slash"),
+    path("heatmap", heatmap, name="heatmap"),
+    path("heatmap/", heatmap, name="heatmap-slash"),
 ]

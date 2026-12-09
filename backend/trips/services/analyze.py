@@ -1,8 +1,11 @@
 """End-to-end trip weather-risk analysis orchestration for POST /api/analyze."""
 
 from datetime import datetime, timedelta, timezone
+import hashlib
 import math
 from typing import Any
+
+from django.core.cache import cache
 
 from .errors import InvalidInputError, UpstreamAPIError
 from .geocoding import Place
@@ -15,12 +18,48 @@ from .recommend import (
     summarize_route_risk,
 )
 from .risk import assess_checkpoint
-from .routing import get_routes
+from .routing import RouteSearchResult, get_routes
 from .sampling import resolve_interval, sample_route_checkpoints
 from .weather import fetch_weather_batch, get_weather_with_status
 
 PAST_GRACE_HOURS = 1
 FORECAST_HORIZON_DAYS = 15
+ROUTE_SET_CACHE_TTL_SECONDS = 1800
+
+
+def _route_set_cache_key(route_set_id: str) -> str:
+    return f"route_set_v1_{route_set_id}"
+
+
+def make_route_set_id(origin: str | Place, destination: str | Place) -> str:
+    """Generate a deterministic short ID for an origin/destination route set."""
+    o_str = f"{origin.lat:.4f},{origin.lng:.4f}" if isinstance(origin, Place) else origin.strip().lower()
+    d_str = f"{destination.lat:.4f},{destination.lng:.4f}" if isinstance(destination, Place) else destination.strip().lower()
+    digest = hashlib.sha256(f"{o_str}->{d_str}".encode("utf-8")).hexdigest()[:16]
+    return digest
+
+
+def cache_route_set(
+    origin: str | Place,
+    destination: str | Place,
+    route_result: RouteSearchResult,
+) -> str:
+    """Cache a RouteSearchResult for reuse by /api/heatmap and return its route_set_id."""
+    route_set_id = make_route_set_id(origin, destination)
+    cache.set(
+        _route_set_cache_key(route_set_id),
+        route_result,
+        timeout=ROUTE_SET_CACHE_TTL_SECONDS,
+    )
+    return route_set_id
+
+
+def get_cached_route_set(route_set_id: str) -> RouteSearchResult | None:
+    """Retrieve a cached RouteSearchResult by ``route_set_id``, if present."""
+    cleaned = route_set_id.strip()
+    if not cleaned:
+        return None
+    return cache.get(_route_set_cache_key(cleaned))
 
 
 def _parse_location(value: Any, field_name: str) -> str | Place:
@@ -117,6 +156,7 @@ def analyze_trip(payload: dict[str, Any], now_utc: datetime | None = None) -> di
     resolve_interval(100.0, interval_raw)
 
     route_result = get_routes(origin, destination)
+    route_set_id = cache_route_set(origin, destination, route_result)
     routes = route_result.routes
     labels = build_route_labels(routes)
 
@@ -140,6 +180,7 @@ def analyze_trip(payload: dict[str, Any], now_utc: datetime | None = None) -> di
         fetch_weather_batch(all_points_with_etas)
     except UpstreamAPIError:
         return _build_weather_unavailable_response(
+            route_set_id=route_set_id,
             routes=routes,
             labels=labels,
             geometries=simplified_geometries,
@@ -234,6 +275,7 @@ def analyze_trip(payload: dict[str, Any], now_utc: datetime | None = None) -> di
             )
     except UpstreamAPIError:
         return _build_weather_unavailable_response(
+            route_set_id=route_set_id,
             routes=routes,
             labels=labels,
             geometries=simplified_geometries,
@@ -251,6 +293,7 @@ def analyze_trip(payload: dict[str, Any], now_utc: datetime | None = None) -> di
 
     recommended_id, reason = recommend_best_route(analyses)
     return {
+        "route_set_id": route_set_id,
         "weather_available": True,
         "warnings": warnings,
         "recommended_route_id": recommended_id,
@@ -261,6 +304,7 @@ def analyze_trip(payload: dict[str, Any], now_utc: datetime | None = None) -> di
 
 def _build_weather_unavailable_response(
     *,
+    route_set_id: str | None = None,
     routes: list[Any],
     labels: list[str],
     geometries: list[list[list[float]]],
@@ -296,6 +340,7 @@ def _build_weather_unavailable_response(
             }
         )
     return {
+        "route_set_id": route_set_id,
         "weather_available": False,
         "warnings": warnings,
         "recommended_route_id": routes[0].id,

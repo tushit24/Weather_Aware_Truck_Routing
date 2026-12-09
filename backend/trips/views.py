@@ -3,6 +3,7 @@ from rest_framework.response import Response
 
 from .services.analyze import analyze_trip
 from .services.geocoding import parse_coordinate_string, suggest_places
+from .services.heatmap import generate_heatmap
 
 
 @api_view(["GET"])
@@ -26,4 +27,21 @@ def geocode(request):
 def analyze(request):
     """Analyze 3 route options for weather and load risk: POST /api/analyze."""
     result = analyze_trip(request.data)
+    return Response(result)
+
+
+@api_view(["GET", "POST"])
+def heatmap(request):
+    """Return 49-hour corridor weather risk heatmap: GET/POST /api/heatmap."""
+    if request.method == "GET":
+        payload = {
+            "origin": request.query_params.get("origin"),
+            "destination": request.query_params.get("destination"),
+            "route_set_id": request.query_params.get("route_set_id"),
+            "departure": request.query_params.get("departure"),
+            "load_lb": request.query_params.get("load_lb"),
+        }
+    else:
+        payload = request.data
+    result = generate_heatmap(payload)
     return Response(result)
