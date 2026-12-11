@@ -175,9 +175,15 @@ class TestHeatmapEndpoint:
         mock_heatmap_get_routes.assert_not_called()
         assert heatmap_resp.json()["hours"] == 49
 
+    @patch("trips.services.weather._metno_session.get")
     @patch("trips.services.weather._session.get")
     @patch("trips.services.heatmap.get_routes")
-    def test_partial_weather_429_returns_200_with_warnings(self, mock_get_routes, mock_weather_get):
+    def test_partial_weather_429_returns_200_with_warnings(
+        self,
+        mock_get_routes,
+        mock_weather_get,
+        mock_metno_get,
+    ):
         # 3 long routes across 12 deg -> >50 grid points -> >=2 Open-Meteo chunks
         routes = [
             _build_long_route("route-1", "I-80", 0.0, length_deg=10.0),
@@ -203,6 +209,9 @@ class TestHeatmapEndpoint:
             )
 
         mock_weather_get.side_effect = side_effect
+        metno_fail = Mock()
+        metno_fail.status_code = 503
+        mock_metno_get.return_value = metno_fail
 
         client = Client()
         response = client.post(

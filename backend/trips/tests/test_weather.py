@@ -232,3 +232,83 @@ class TestWeatherClient:
         adapter = _session.get_adapter("https://api.open-meteo.com")
         assert adapter.max_retries.respect_retry_after_header is False
         assert 429 not in adapter.max_retries.status_forcelist
+
+    @patch("trips.services.weather._metno_session.get")
+    @patch("trips.services.weather._session.get")
+    def test_open_meteo_429_falls_back_to_cached_metno_tiles(
+        self, mock_open_meteo_get, mock_metno_get
+    ):
+        rate_limited = Mock()
+        rate_limited.status_code = 429
+        mock_open_meteo_get.return_value = rate_limited
+
+        t0_dt = datetime(2026, 12, 11, 18, 0, 0, tzinfo=UTC)
+        t1_dt = t0_dt + timedelta(hours=1)
+        t2_dt = t0_dt + timedelta(hours=7)
+
+        metno_resp = Mock()
+        metno_resp.status_code = 200
+        metno_resp.json.return_value = {
+            "properties": {
+                "timeseries": [
+                    {
+                        "time": t0_dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                        "data": {
+                            "instant": {"details": {"wind_speed": 10.0, "air_temperature": 5.0}},
+                            "next_1_hours": {
+                                "summary": {"symbol_code": "heavyrain"},
+                                "details": {"precipitation_amount": 12.7},
+                            },
+                        },
+                    },
+                    {
+                        "time": t1_dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                        "data": {
+                            "instant": {"details": {"wind_speed": 20.0, "air_temperature": -2.0}},
+                            "next_6_hours": {
+                                "summary": {"symbol_code": "heavysnow"},
+                                "details": {"precipitation_amount": 15.24},
+                            },
+                        },
+                    },
+                    {
+                        "time": t2_dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                        "data": {
+                            "instant": {"details": {"wind_speed": 26.0, "air_temperature": -3.0}},
+                            "next_6_hours": {
+                                "summary": {"symbol_code": "cloudy"},
+                                "details": {"precipitation_amount": 0.0},
+                            },
+                        },
+                    },
+                ]
+            }
+        }
+        mock_metno_get.return_value = metno_resp
+
+        p1 = Place(lat=40.65, lng=-73.90)
+        p2 = Place(lat=40.68, lng=-73.92)  # shares same 0.35-deg MET Norway tile
+
+        warnings = fetch_weather_batch(
+            [(p1, t0_dt + timedelta(minutes=30)), (p2, t1_dt + timedelta(hours=3))]
+        )
+        assert warnings == []
+        assert mock_open_meteo_get.call_count == 1
+        assert mock_metno_get.call_count == 1  # coalesced into 1 tile fetch
+
+        w_mid, beyond = get_weather_with_status(p1, t0_dt + timedelta(minutes=30))
+        assert beyond is False
+        # Wind interpolated between 10 m/s and 20 m/s -> 15 m/s * 2.23693629 = ~33.55 mph
+        assert w_mid.wind_mph == pytest.approx(15.0 * 2.23693629, rel=1e-3)
+        # Preceding hour rain at ceil_h (t1_dt) comes from t0_dt's next_1_hours: 12.7 mm = 0.50 in/hr
+        assert w_mid.rain_in_hr == pytest.approx(0.50, rel=1e-3)
+
+        # Gap-filled 6-hour snow interval: 15.24 mm / 6h = 2.54 mm/h = 0.1 in/h * 10 = 1.0 in/hr snow
+        w_gap, _ = get_weather_with_status(p2, t1_dt + timedelta(hours=3))
+        assert w_gap.snow_in_hr == pytest.approx(1.0, rel=1e-3)
+
+        # Subsequent call within cooldown skips Open-Meteo completely and uses cached tile
+        p3 = Place(lat=40.62, lng=-73.88)
+        fetch_weather_batch([(p3, t0_dt + timedelta(hours=2))])
+        assert mock_open_meteo_get.call_count == 1
+        assert mock_metno_get.call_count == 1
